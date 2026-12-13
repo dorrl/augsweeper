@@ -15,6 +15,17 @@ async function center(p: Page, offset = 0) {
   const rect = (await board.boundingBox())!
   return { x: Math.floor(rect.width / 2) + 13 + offset, y: Math.floor(rect.height / 2) + 13 }
 }
+test('production assets resolve relative to the deployment directory', async ({ page }) => {
+  await page.goto('./')
+  await expect(page.locator('script[type="module"]')).toHaveAttribute('src', /^\.\/assets\/.+\.js$/)
+  await expect(page.locator('link[rel="stylesheet"]')).toHaveAttribute(
+    'href',
+    /^\.\/assets\/.+\.css$/,
+  )
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', './icon.svg')
+  await expect(page.locator('.brand img')).toHaveAttribute('src', './icon.svg')
+  await expect(page.locator('.hero')).toHaveCSS('display', 'flex')
+})
 test('home, catalog, settings and guide', async ({ page: p }) => {
   await p.goto('./')
   await expect(p.locator('h1')).toHaveText('증강 지뢰찾기')
