@@ -4,8 +4,21 @@ export interface Camera {
   y: number
   zoom: number
 }
-export type Settings = { sound: boolean; contrast: boolean; motion: boolean }
-export type Saved = { version: 1; game: Game; camera: Camera; seconds: number }
+export type Motion = 'full' | 'reduced' | 'off'
+export type Settings = { sound: boolean; contrast: boolean; motion: Motion }
+export function preferences(
+  data: Partial<Omit<Settings, 'motion'>> & { motion?: boolean | Motion },
+  reduce: boolean,
+): Settings {
+  const motion =
+    typeof data.motion === 'boolean'
+      ? data.motion
+        ? 'full'
+        : 'off'
+      : (data.motion ?? (reduce ? 'reduced' : 'full'))
+  return { sound: data.sound ?? true, contrast: data.contrast ?? false, motion }
+}
+export type Saved = { version: 1 | 2; game: Game; camera: Camera; seconds: number }
 let db: Promise<IDBDatabase> | undefined
 function getDB() {
   return (db ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -22,9 +35,28 @@ export async function load() {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
-  if (data?.version !== 1 || !(data.game.open instanceof Uint8Array)) return
+  return restore(data)
+}
+export function restore(data?: Saved) {
+  if (
+    !data ||
+    (data.version !== 1 && data.version !== 2) ||
+    !(data.game.open instanceof Uint8Array)
+  )
+    return
   const { level, seed } = data.game
-  return new Session(Object.assign(new Game(level, seed), data.game), data.camera, data.seconds)
+  const g = Object.assign(new Game(level, seed), data.game, {
+    events: [],
+    changed: [],
+    shifted: [],
+  })
+  if (data.version === 1) {
+    for (const build of g.powers) build.transcendent = false
+    g.revivals = g.deathRemaining >= 0 ? 1 : 0
+    // Keep an old hand intact, including any ordinary final cards.
+    for (const card of g.hand) if (card.kind === 'power') card.transcendent = false
+  }
+  return new Session(g, data.camera, data.seconds)
 }
 export class Session {
   camera: Camera
@@ -68,8 +100,8 @@ export class Session {
       const db = await getDB()
       const tx = db.transaction('games', 'readwrite')
       const record: Saved = {
-        version: 1,
-        game: this.game,
+        version: 2,
+        game: Object.assign({}, this.game, { events: [], shifted: [], changed: [] }),
         camera: this.camera,
         seconds: this.seconds,
       }
@@ -85,7 +117,8 @@ export class Session {
   }
 }
 let ctx: AudioContext | undefined
-export function tone(freq: number) {
+export function tone(freq: number, delay = 0) {
+  if (document.hidden) return
   try {
     const a = (ctx ??= new AudioContext())
     if (a.state === 'suspended') void a.resume()
@@ -94,10 +127,11 @@ export function tone(freq: number) {
     osc.frequency.value = freq
     osc.connect(vol)
     vol.connect(a.destination)
-    vol.gain.setValueAtTime(0.045, a.currentTime)
-    vol.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.15)
-    osc.start()
-    osc.stop(a.currentTime + 0.16)
+    const at = a.currentTime + delay
+    vol.gain.setValueAtTime(0.045, at)
+    vol.gain.exponentialRampToValueAtTime(0.0001, at + 0.15)
+    osc.start(at)
+    osc.stop(at + 0.16)
   } catch {
     /* Audio is optional. */
   }

@@ -53,17 +53,19 @@ function tile(
   ctx.fillStyle =
     i === g.hit
       ? '#ff8065'
-      : flag === 2
-        ? '#ffd4ce'
-        : flag
-          ? '#ffead8'
-          : open
-            ? '#f6f7f9'
-            : g.rocks[i] === 2
-              ? '#c4b49f'
-              : contrast
-                ? '#afb9cc'
-                : '#dce1e9'
+      : g.safe[i]
+        ? '#acedd4'
+        : flag === 2
+          ? '#ffd4ce'
+          : flag
+            ? '#ffead8'
+            : open
+              ? '#f6f7f9'
+              : g.rocks[i] === 2
+                ? '#c4b49f'
+                : contrast
+                  ? '#afb9cc'
+                  : '#dce1e9'
   if (z >= 15 && !open) {
     ctx.beginPath()
     ctx.roundRect(x + gap, y + gap, z - 2 * gap, z - 2 * gap, z * 0.12)
@@ -73,7 +75,16 @@ function tile(
   if (z < 6) return
   const cx = x + z / 2,
     cy = y + z / 2
-  if (flag === 1 && !(g.status === 'lost' && !mine)) {
+  if (g.safe[i]) {
+    ctx.strokeStyle = '#036858'
+    ctx.lineWidth = Math.max(1.3, z * 0.08)
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(cx - z * 0.2, cy)
+    ctx.lineTo(cx - z * 0.04, cy + z * 0.14)
+    ctx.lineTo(cx + z * 0.21, cy - z * 0.16)
+    ctx.stroke()
+  } else if (flag === 1 && !(g.status === 'lost' && !mine)) {
     ctx.fillStyle = '#e05522'
     ctx.beginPath()
     ctx.moveTo(cx - z * 0.14, cy - z * 0.26)
@@ -203,15 +214,17 @@ export function mapImage(g: Game, canvas: HTMLCanvasElement) {
     c.fillStyle =
       i === g.last
         ? '#15161c'
-        : g.flags[i] === 1
-          ? '#ff8a31'
-          : g.flags[i] === 2
-            ? '#df4434'
-            : !g.open[i]
-              ? '#d6dae1'
-              : g.numbers[i]
-                ? '#93a8cd'
-                : 'white'
+        : g.safe[i]
+          ? '#18b58c'
+          : g.flags[i] === 1
+            ? '#ff8a31'
+            : g.flags[i] === 2
+              ? '#df4434'
+              : !g.open[i]
+                ? '#d6dae1'
+                : g.numbers[i] && g.visible(i)
+                  ? '#93a8cd'
+                  : 'white'
     c.fillRect(i % g.size, Math.floor(i / g.size), 1, 1)
   }
 }

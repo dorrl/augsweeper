@@ -609,7 +609,7 @@ dialog.wide {
   border-radius: 12px;
   overflow: hidden;
 }
-.card .emblem {
+.rewardArt > .emblem {
   border-radius: 0;
   width: 100%;
   height: clamp(120px, 22vh, 200px);
@@ -620,8 +620,8 @@ dialog.wide {
   position: relative;
   isolation: isolate;
 }
-.card .emblem:before,
-.card .emblem:after {
+.rewardArt > .emblem:before,
+.rewardArt > .emblem:after {
   content: '';
   position: absolute;
   border: 1px solid #ffffff9c;
@@ -631,44 +631,13 @@ dialog.wide {
   transform: rotate(-28deg);
   z-index: -1;
 }
-.card .emblem:after {
+.rewardArt > .emblem:after {
   transform: rotate(35deg);
 }
-.card .emblem svg {
+.rewardArt > .emblem svg {
   width: 42%;
   height: 42%;
   filter: drop-shadow(0 4px 5px #ffffffb3);
-}
-.card > div {
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  flex: auto;
-}
-.card h3 {
-  margin: 7px 0 10px;
-  font-size: 22px;
-}
-.card small {
-  color: var(--text);
-  font-weight: 550;
-}
-.card p {
-  font-size: 15px;
-  line-height: 1.5;
-  margin-bottom: 20px;
-}
-.card > div > span {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  font-size: 15px;
-  font-weight: 620;
-}
-.card:hover {
-  transform: translateY(-4px);
-  border-color: #151619;
 }
 .game.wrap,
 body:has(.game) header .wrap {
@@ -818,29 +787,17 @@ body:has(.game) {
 }
 .slot {
   width: 100%;
-  padding: 10px;
-  min-height: 58px;
-  gap: 12px;
   border-radius: 10px;
-  justify-content: flex-start;
   background: var(--bg);
-  font-size: 14px;
-  text-align: left;
-  margin-bottom: 8px;
 }
 .slot.empty {
   border: 1px dashed #d7dbe2;
-  justify-content: center;
   color: #7a7f8b;
   background: white;
 }
 .slot.aiming {
   outline: 2px solid #358468;
   outline-offset: -2px;
-}
-.slot .emblem {
-  width: 37px;
-  height: 37px;
 }
 .rank {
   gap: 4px;
@@ -1009,9 +966,6 @@ body:has(.game) {
     font-size: 14px;
     gap: 10px;
   }
-  .card > div {
-    padding: 15px;
-  }
 }
 @media (max-width: 700px) {
   :root,
@@ -1161,28 +1115,6 @@ body:has(.game) {
     grid-template-columns: 1fr;
     gap: 10px;
   }
-  .card {
-    flex-direction: row;
-    min-height: 120px;
-  }
-  .card .emblem {
-    height: auto;
-    width: 27%;
-  }
-  .card h3 {
-    margin: 4px 0;
-    font-size: 18px;
-  }
-  .card small {
-    font-size: 12px;
-  }
-  .card p {
-    font-size: 14px;
-    margin: 0;
-  }
-  .card > div > span {
-    display: none;
-  }
   .cardIntro {
     font-size: 14px;
     margin-bottom: 17px;
@@ -1231,31 +1163,8 @@ body:has(.game) {
   .miniPanel {
     display: none;
   }
-  .inventory {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    overflow: auto;
-    max-height: 24dvh;
-  }
   .inventory h3 {
     display: none;
-  }
-  .inventory > .slot {
-    flex: 1 1 30%;
-    padding: 5px 2px;
-    flex-direction: column;
-    font-size: 12px;
-    margin: 0;
-    gap: 3px;
-    text-align: center;
-    justify-content: center;
-    min-height: 58px;
-  }
-  .slot .emblem {
-    width: 25px;
-    height: 25px;
-    border-radius: 7px;
   }
   .rank {
     margin-top: 0;
@@ -1323,9 +1232,6 @@ body:has(.game) {
   * {
     transition: none !important;
   }
-}
-.still * {
-  transition: none !important;
 }
 
 .owned {

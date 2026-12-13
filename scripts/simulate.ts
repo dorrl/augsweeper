@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { Game } from '../src/game/game'
-import { levels } from '../src/game/catalog'
+import { levels, slots } from '../src/game/catalog'
 // Oracle policy exercises full runs; this does not estimate human win rates.
 const count = Number(process.argv[2] ?? 1000)
 assert(Number.isInteger(count) && count > 0)
@@ -22,8 +22,8 @@ for (const [level, { name }] of levels.entries()) {
         g.choose(g.hand[(seed + steps) % 3])
         continue
       }
-      const active = g.powers.find((b) => b.charges && (b.id === 'drone' || b.id === 'radar'))
-      if (active && (active.id === 'radar' || active.id === 'drone')) {
+      const active = g.powers.find((b) => g.ready(b.id))
+      if (active && g.ready(active.id)) {
         g.use(active.id, (g.last + g.size + 1) % g.total)
         abil++
         continue
@@ -43,7 +43,7 @@ for (const [level, { name }] of levels.entries()) {
       g.mines.reduce((n, v) => n + v, 0),
     )
     assert(g.open.every((v, i) => !(v && g.mines[i])))
-    assert(g.powers.length <= 3 && g.powers.every((b) => b.path.length <= 3))
+    assert(g.powers.length <= slots && g.powers.every((b) => b.path.length <= 3))
     digs += g.digs
     rewards += g.claimed
     penalties += Math.floor(g.claimed / 5)

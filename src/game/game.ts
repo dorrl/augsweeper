@@ -3,6 +3,7 @@ import {
   levels,
   trees,
   supplies,
+  slots,
   keys,
   next,
   describe,
@@ -12,12 +13,19 @@ import {
   type Power,
   type Curse,
 } from './catalog'
-import { neighbors, clamp, earned, hash, type Pattern } from './board'
+import { patterns, neighbors, clamp, earned, hash, type Pattern } from './board'
 
-export const patterns = ['knight', 'wide', 'cross'] as const
+import {
+  isActive,
+  intervals,
+  rollFinal,
+  type GameEffectEvent,
+  type Source,
+  type Active,
+} from './effects'
+export type { Active } from './effects'
 type Predicate = (i: number) => boolean
 type Result = 'playing' | 'lost' | 'won'
-export type Active = 'radar' | 'drone'
 
 export class Game {
   readonly size: number
@@ -28,6 +36,23 @@ export class Game {
   flags: Uint8Array // 1 player, 2 confirmed
   rocks: Uint8Array // 1 untouched, 2 cracked
   hidden: Uint8Array
+  safe: Uint8Array // 1 supply, 2 compass
+  sealed: Uint8Array
+  veiled: number[] = []
+  revivals = 0
+  extraStrikes = 0
+  archive: number[] = []
+  interrupted: Power | null = null
+  jamTurns = 0
+  heatSource: Active | null = null
+  heatTurns = 0
+  sinkCounter = 0
+  jamCounter = 0
+  capacitorTicks = 0
+  capacitorPulse = 0
+  events: GameEffectEvent[] = []
+  private confirmations = 0
+  private fresh: number[] = []
   pattern: Pattern = 'standard'
   mineCount: number
   revealed = 0
@@ -71,6 +96,8 @@ export class Game {
     this.flags = new Uint8Array(this.total)
     this.rocks = new Uint8Array(this.total)
     this.hidden = new Uint8Array(this.total)
+    this.safe = new Uint8Array(this.total)
+    this.sealed = new Uint8Array(this.total)
   }
   get adj() {
     return neighbors(this.size, this.pattern)
@@ -93,6 +120,27 @@ export class Game {
   has(id: Power, node?: Node) {
     const b = this.power(id)
     return !!b && (!node || b.path.includes(node))
+  }
+  rare(id: Power) {
+    return !!this.power(id)?.transcendent
+  }
+  locked(id: Power) {
+    if (this.interrupted === id) return this.jamTurns
+    if (this.heatTurns && this.heatSource !== id && this.manual(id)) return this.heatTurns
+    return 0
+  }
+  manual(id: Power): id is Active {
+    return isActive(id) && (id !== 'compass' || this.has(id, 'A2'))
+  }
+  ready(id: Power): id is Active {
+    return (
+      this.manual(id) &&
+      !this.locked(id) &&
+      (!!this.power(id)?.charges || (id === 'strike' && !!this.extraStrikes))
+    )
+  }
+  get lives() {
+    return this.has('life') ? (this.rare('life') ? 3 : 1) - this.revivals : 0
   }
   cursed(c: Curse) {
     return this.penalties.includes(c)
@@ -165,6 +213,8 @@ export class Game {
     }
   }
   private mark(i: number, value: number) {
+    if (this.flags[i] === value) return
+    if (value === 2) this.confirmations++
     if (!this.flags[i] && value) this.flagCount++
     if (this.flags[i] && !value) this.flagCount--
     this.flags[i] = value
@@ -185,24 +235,35 @@ export class Game {
     return !this.open[i] && !this.mines[i] && !this.flags[i]
   }
   // Each cell is enqueued at most once. Zero regions stop at flags and rock.
-  private reveal(cells: number[]) {
+  private available(i: number) {
+    return this.free(i) && !this.rocks[i] && !this.sealed[i]
+  }
+  private reveal(cells: number[], basic = false, exact = false) {
     const adj = this.adj,
       queue: number[] = [],
       direct: number[] = []
     const add = (i: number) => {
-      if (!this.free(i) || this.rocks[i]) return false
+      if (!this.free(i) || this.rocks[i] || (!basic && this.sealed[i])) return false
+      this.safe[i] = 0
+      if (this.cursed('veil') && this.numbers[i]) this.fresh.push(i)
       this.open[i] = 1
       this.revealed++
       this.changed.push(i)
       if (!this.numbers[i]) queue.push(i)
       return true
     }
-    for (const i of cells) if (add(i)) direct.push(i)
+    const limited = !basic && !exact && this.cursed('weak')
+    const eligible = limited ? cells.filter((i) => this.available(i)) : cells
+    const limit = limited ? Math.max(1, Math.floor(eligible.length * 0.75)) : eligible.length
+    for (const i of eligible) {
+      if (direct.length >= limit) break
+      if (add(i)) direct.push(i)
+    }
     for (let k = 0; k < queue.length; k++) for (const i of adj[queue[k]]) add(i)
     return direct
   }
   private randomDig(n: number, test: Predicate = () => true) {
-    return this.reveal(this.sample((i) => this.free(i) && !this.rocks[i] && test(i), n))
+    return this.reveal(this.sample((i) => this.available(i) && test(i), n))
   }
   private nearest(i: number, n: number, test: Predicate) {
     const x = i % this.size,
@@ -227,7 +288,7 @@ export class Game {
     return out
   }
   private nearby(i: number, n: number, toward?: number) {
-    const valid = (j: number) => this.free(j) && !this.rocks[j]
+    const valid = (j: number) => this.available(j)
     if (toward === undefined) return this.reveal(this.nearest(i, n, valid))
     const dx = (toward % this.size) - (i % this.size),
       dy = Math.floor(toward / this.size) - Math.floor(i / this.size)
@@ -242,20 +303,63 @@ export class Game {
     )
     return this.reveal(selected)
   }
+  // Isolate deltas per effect, even when several powers fire on the same dig.
+  private capture(type: GameEffectEvent['type'], origin: number, sourceId?: Source) {
+    const changed = this.changed.length,
+      shifted = this.shifted.length,
+      opened = this.revealed,
+      confirmed = this.confirmations
+    return (force = false) => {
+      const targets = this.changed.slice(changed).concat(this.shifted.slice(shifted))
+      if (!force && !targets.length) return
+      this.events.push({
+        type,
+        origin,
+        sourceId,
+        targets,
+        revealed: this.revealed - opened,
+        confirmed: this.confirmations - confirmed,
+        transcendent: !!sourceId && this.powers.some((b) => b.id === sourceId && b.transcendent),
+      })
+    }
+  }
   private start() {
+    this.events = []
+    this.fresh = []
+    this.confirmations = 0
     this.message = ''
     this.changed = []
     this.shifted = []
     this.revision++
   }
   private finish() {
+    if (this.fresh.length) {
+      for (const j of this.fresh) this.hidden[j] = 2
+      this.veiled.push(...this.fresh)
+      this.fresh = []
+    }
     if (this.status === 'playing' && !this.remaining) this.status = 'won'
+    if (this.status !== 'playing')
+      this.capture(
+        this.status === 'won' ? 'win' : 'lose',
+        this.status === 'won' ? this.last : this.hit,
+      )(true)
     if (this.status === 'playing' && this.pending) this.offer()
   }
   flag(i: number) {
-    if (this.blocked || i < 0 || i >= this.total || this.open[i] || this.flags[i] === 2) return
+    if (
+      this.blocked ||
+      i < 0 ||
+      i >= this.total ||
+      this.open[i] ||
+      this.flags[i] === 2 ||
+      this.safe[i]
+    )
+      return
     this.start()
+    const done = this.capture('flag', i)
     this.mark(i, this.flags[i] ? 0 : 1)
+    done()
   }
   private revivalBonus() {
     const pct = this.has('life', 'final')
@@ -268,17 +372,21 @@ export class Game {
     return Math.floor((Math.max(this.deathRemaining, 0) * pct) / 100)
   }
   private defend(i: number) {
+    const done = this.capture('defend', i)
+    let source: Source = 'glove'
     let effect = ''
     if (this.lifeShield) {
       effect = '생존 본능'
+      source = 'life'
       if (this.has('life', 'B2')) this.nearby(i, 5)
     } else if (this.gloveShield) effect = '잔류 보호'
     else if (this.guards) {
       this.guards--
       effect = '위험 감지기'
+      source = 'guard'
     } else {
       const b = this.power('glove')
-      if (b) {
+      if (b && (!this.locked('glove') || b.charges)) {
         const p = this.has('glove', 'A1') ? 0.45 : this.has('glove', 'A') ? 0.35 : 0.25
         let ok = b.charges > 0 || this.chance(p)
         if (!ok && this.has('glove', 'A2') && !this.retried) {
@@ -292,7 +400,9 @@ export class Game {
           if (this.has('glove', 'B2')) this.gloveShield = 5
         }
       }
-      if (!effect && this.has('life') && this.deathRemaining < 0) {
+      if (!effect && this.lives > 0) {
+        this.revivals++
+        source = 'life'
         effect = '두 번째 기회'
         this.deathRemaining = this.remaining
         this.mark(i, 2)
@@ -303,11 +413,30 @@ export class Game {
     }
     if (effect) {
       this.mark(i, 2)
+      done(true)
+      const event = this.events[this.events.length - 1]
+      event.sourceId = source
+      if (effect === '두 번째 기회') event.type = 'revive'
+      event.transcendent = source !== 'guard' && this.rare(source)
       this.message = effect + ' · 지뢰 방어 성공'
     } else {
       this.status = 'lost'
       this.hit = i
     }
+  }
+  private clearVeil() {
+    for (const j of this.veiled) {
+      this.hidden[j] = 0
+      this.changed.push(j)
+    }
+    this.veiled = []
+  }
+  wait() {
+    if (this.blocked || !this.veiled.length) return
+    this.start()
+    const done = this.capture('wait', this.last, 'veil')
+    this.clearVeil()
+    done()
   }
   dig(i: number) {
     if (this.blocked || i < 0 || i >= this.total || this.flags[i]) return
@@ -326,11 +455,14 @@ export class Game {
       : undefined
     const protectedLife = this.lifeShield > 0,
       protectedGlove = this.gloveShield > 0
-    let success = -1
+    const done = this.capture('dig', i)
+    const compass = this.safe[i] === 2
+    let success = -1,
+      collision = -1
     for (const j of targets) {
       if (this.open[j] || this.flags[j]) continue
       if (this.mines[j]) {
-        this.defend(j)
+        collision = j
         break
       }
       if (this.rocks[j] === 1) {
@@ -341,49 +473,272 @@ export class Game {
       }
       this.rocks[j] = 0
       if (success === -1) success = j
-      this.reveal([j])
+      this.reveal([j], true)
     }
+    const exposed = this.changed.slice()
+    done()
+    if (collision >= 0) this.defend(collision)
     // A protected click costs one turn, even on a mine. New shields start next turn.
     if (protectedLife) this.lifeShield--
     if (protectedGlove) this.gloveShield--
     if (success !== -1 && this.status === 'playing') {
       this.last = i
       this.digs++
-      this.trigger(i, this.numbers[success], chord ? -1 : cover, past)
+      this.clearVeil()
+      const correctChord = chord && collision < 0 && adj.some((j) => this.flags[j] === 1)
+      this.trigger(
+        i,
+        this.numbers[success],
+        chord ? -1 : cover,
+        past,
+        correctChord,
+        exposed,
+        compass,
+      )
+      this.turnEffects(i)
       if (this.cursed('shift') && ++this.moves >= 50) {
         this.moves = 0
+        const shifted = this.capture('curse', i, 'shift')
         this.moveMines()
+        shifted(true)
       }
     }
     this.finish()
   }
-  interval(id: Power) {
-    const ticks: Partial<Record<Power, number[]>> = {
-      radar: [30, 22, 15],
-      drone: [20, 15, 10],
-      survey: [8, 6, 4],
-      cave: [40, 30, 20],
+  private turnEffects(i: number) {
+    if (this.jamTurns && !--this.jamTurns) this.interrupted = null
+    if (this.heatTurns && !--this.heatTurns) this.heatSource = null
+    if (this.cursed('sink') && ++this.sinkCounter === 40) {
+      this.sinkCounter = 0
+      for (const j of this.sample((k) => this.free(k) && !this.rocks[k] && !this.safe[k], 8))
+        this.rocks[j] = 1
+      // The effect signals a change without leaking the undiscovered rock positions.
+      this.capture('curse', i, 'sink')(true)
     }
+    if (this.cursed('jam') && ++this.jamCounter === 30) {
+      this.jamCounter = 0
+      const target = this.take(
+        this.powers.filter((p) => p.id !== 'life'),
+        1,
+      )[0]
+      if (target) {
+        this.jamTurns = 5
+        this.interrupted = target.id
+        this.capture('curse', i, 'jam')(true)
+      }
+    }
+  }
+  interval(id: Power) {
     const base =
       id === 'glove' && this.has(id, 'final')
-        ? 100
-        : (ticks[id]?.[this.has(id, 'A1') ? 2 : this.has(id, 'A') ? 1 : 0] ?? 0)
-    return Math.ceil(base * (this.cursed('drain') ? 1.5 : 1))
+        ? this.rare(id)
+          ? 25
+          : 100
+        : (intervals[id]?.[this.has(id, 'A1') ? 2 : this.has(id, 'A') ? 1 : 0] ?? 0)
+    if (!base) return 0
+    const reduction =
+      !this.has('capacitor') || this.interrupted === 'capacitor'
+        ? 0
+        : this.has('capacitor', 'A1')
+          ? 0.35
+          : this.has('capacitor', 'A')
+            ? 0.25
+            : 0.15
+    const multiplier =
+      (this.cursed('drain') ? 1.5 : 1) *
+      (1 - reduction) *
+      (id === 'survey' && this.rare(id) ? 0.25 : 1)
+    return Math.max(1, Math.ceil(base * multiplier))
   }
-  private trigger(i: number, num: number, cover: number, past?: number) {
+  capacity(id: Power) {
+    if (id === 'glove' && this.has(id, 'final')) return this.rare(id) ? 4 : 1
+    if (!this.manual(id)) return 0
+    if (!this.has(id, 'A2')) return 1
+    return id === 'radar' ? 3 : id === 'drone' ? 1 : 2
+  }
+  private markSafe(i: number, n: number, compass = false) {
+    const cells = (j: number) =>
+      this.free(j) && !this.safe[j] && !this.rocks[j] && (!compass || !this.sealed[j])
+    const selected = compass ? this.nearest(i, n, cells) : this.sample(cells, n)
+    for (const j of selected) {
+      this.safe[j] = compass ? 2 : 1
+      this.changed.push(j)
+    }
+  }
+  private point(i: number) {
+    const count =
+      (this.has('compass', 'B1') ? 6 : this.has('compass', 'B') ? 4 : 2) *
+      (this.rare('compass') ? 4 : 1)
+    if (!this.has('compass', 'final')) return this.markSafe(i, count, true)
+    const opened = this.nearby(i, count)
+    if (this.has('compass', 'B2')) for (const cell of opened) this.nearby(cell, 3)
+  }
+  private mirror(i: number, h: (n: Node) => boolean) {
+    const x = i % this.size,
+      y = Math.floor(i / this.size),
+      end = this.size - 1
+    const points = [this.total - 1 - i, this.index(end - x, y), this.index(x, end - y)]
+    for (const p of new Set(points.slice(0, h('A2') ? 2 : 1))) {
+      this.nearby(p, h('B1') ? 8 : h('B') ? 5 : 3)
+      if (h('B2')) this.confirm(this.nearest(p, 2, (j) => !!this.mines[j] && !this.flags[j]))
+    }
+    if (h('final'))
+      for (const p of new Set(points.slice(0, this.rare('mirror') ? 3 : 1)))
+        this.reveal(this.square(p, 1))
+  }
+  private alchemy(i: number, h: (n: Node) => boolean) {
+    const count = (h('B1') ? 3 : h('B') ? 2 : 1) + (h('final') ? (this.rare('alchemy') ? 8 : 2) : 0)
+    const cells = this.nearest(i, count, (j) => !!this.mines[j] && !this.flags[j])
+    if (!cells.length) return
+    for (const j of cells) this.mines[j] = 0
+    this.mineCount -= cells.length
+    this.recount()
+    this.reveal(cells, false, true)
+    if (h('A2')) this.nearby(cells[0], 3)
+    if (h('B2'))
+      for (const j of this.sample((k) => !!this.rocks[k], 5)) {
+        this.rocks[j] = 0
+        this.changed.push(j)
+      }
+  }
+  private advance(b: Build, delta: number, i: number) {
+    const { id } = b
+    const period = this.interval(id)
+    if (!period || this.interrupted === id) return
+    b.ticks += delta
+    if (b.ticks < period) return
+    const cap = this.capacity(id)
+    const done = this.capture(cap ? 'charge' : 'activate', i, id)
+    const prev = b.charges
+    const h = (n: Node) => b.path.includes(n)
+    // An extra pulse can cross multiple short intervals.
+    while (b.ticks >= period) {
+      b.ticks -= period
+      if (cap) b.charges = Math.min(cap, b.charges + 1)
+      else if (id === 'survey') this.survey(h)
+      else if (id === 'cave') this.cave(h)
+      else if (id === 'mirror') this.mirror(i, h)
+      else if (id === 'compass') this.point(i)
+      else if (id === 'alchemy') this.alchemy(i, h)
+    }
+    done(prev !== b.charges)
+  }
+  private recharge(includePassive = false) {
+    for (const b of this.powers) {
+      const cap = this.capacity(b.id)
+      if (cap && b.charges < cap) {
+        b.charges++
+        this.capture('charge', this.last, b.id)(true)
+      } else if (!cap && includePassive)
+        this.advance(b, Math.ceil(this.interval(b.id) / 2), this.last)
+    }
+  }
+  private powerPulse(i: number) {
+    if (!this.has('capacitor') || this.interrupted === 'capacitor') return
+    if (
+      this.has('capacitor', 'B') &&
+      ++this.capacitorTicks >= (this.has('capacitor', 'B1') ? 6 : 10)
+    ) {
+      this.capacitorTicks = 0
+      this.capture('activate', i, 'capacitor')(true)
+      for (const b of this.powers) this.advance(b, this.has('capacitor', 'B2') ? 6 : 3, i)
+    }
+    if (
+      this.has('capacitor', 'final') &&
+      ++this.capacitorPulse >= (this.rare('capacitor') ? 10 : 40)
+    ) {
+      this.capacitorPulse = 0
+      this.capture('activate', i, 'capacitor')(true)
+      this.recharge()
+    }
+  }
+  private border(exposed: number[], count: number) {
+    const cells = new Set<number>()
+    const adj = this.adj
+    for (const c of exposed) for (const j of adj[c]) if (this.available(j)) cells.add(j)
+    this.reveal(this.take([...cells], count))
+  }
+  private trigger(
+    i: number,
+    num: number,
+    cover: number,
+    past: number | undefined,
+    correctChord: boolean,
+    exposed: number[],
+    compass: boolean,
+  ) {
     for (const b of this.powers) {
       const id = b.id,
         h = (n: Node) => b.path.includes(n)
-      const period = this.interval(id)
-      if (period) {
-        if (++b.ticks < period) continue
-        b.ticks = 0
-        if (id === 'survey') this.survey(h)
-        else if (id === 'cave') this.cave(h)
-        else b.charges = Math.min(b.charges + 1, id === 'radar' && h('A2') ? 3 : 1)
+      if (id === this.interrupted || id === 'capacitor') continue
+      if (id === 'compass' && compass && h('B2')) {
+        const bonus = this.capture('activate', i, id)
+        this.nearby(i, 3)
+        bonus()
+      }
+      if (this.interval(id)) {
+        this.advance(b, 1, i)
         continue
       }
+      const done = this.capture('activate', i, id)
       switch (id) {
+        case 'banner':
+          if (correctChord) {
+            b.ticks++
+            this.nearby(i, h('A1') ? 5 : h('A') ? 3 : 2)
+            if (h('A2')) this.confirm(this.nearest(i, 1, (j) => !!this.mines[j] && !this.flags[j]))
+            if (h('B') && b.ticks % (h('B1') ? 3 : 5) === 0) this.nearby(i, h('B2') ? 16 : 8)
+            if (h('final') && b.ticks % 4 === 0) this.nearby(i, b.transcendent ? 48 : 12)
+          }
+          break
+        case 'triangulate':
+          if (cover >= 0 && num >= (h('A1') ? 1 : h('A') ? 2 : 3)) {
+            const count = (h('B1') ? 3 : h('B') ? 2 : 1) + (h('A2') && num >= 4 ? 2 : 0)
+            const found = this.confirm(
+              this.nearest(i, count, (j) => !!this.mines[j] && !this.flags[j]),
+            )
+            if (h('B2')) for (const c of found) this.nearby(c, 1)
+            if (h('final')) this.nearby(i, b.transcendent ? 20 : 5)
+          }
+          break
+        case 'rim': {
+          const depth = h('A1') ? 8 : h('A') ? 5 : 3
+          const edge = (v: number) => v < depth || v >= this.size - depth
+          const rim = (j: number) => edge(j % this.size) || edge(Math.floor(j / this.size))
+          if (!rim(i)) break
+          const times = h('A2') && edge(i % this.size) && edge(Math.floor(i / this.size)) ? 2 : 1
+          for (let k = 0; k < times; k++) {
+            this.nearby(i, h('B1') ? 8 : h('B') ? 5 : 3)
+            if (h('B2'))
+              this.confirm(this.sample((j) => !!this.mines[j] && !this.flags[j] && rim(j), 1))
+            if (h('final') && ++b.ticks % 3 === 0) this.randomDig(b.transcendent ? 40 : 10, rim)
+          }
+          break
+        }
+        case 'water':
+          if (
+            cover >= 0 &&
+            (num === 0 || (h('B') && num <= (h('B2') ? 2 : 1) && this.chance(h('B1') ? 0.4 : 0.2)))
+          ) {
+            this.border(exposed, h('A1') ? 15 : h('A') ? 10 : 6)
+            if (h('A2')) this.revealMines(3)
+            if (h('final'))
+              for (let k = 0; k < (b.transcendent ? 4 : 1); k++)
+                this.randomDig(1, (j) => !this.numbers[j])
+          }
+          break
+        case 'archive':
+          if (cover >= 0 && !this.archive.includes(num)) {
+            this.archive.push(num)
+            if (this.archive.length >= (h('A1') ? 2 : h('A') ? 3 : 4)) {
+              this.randomDig(
+                (h('B1') ? 25 : h('B') ? 18 : 12) + (h('final') ? (b.transcendent ? 60 : 15) : 0),
+              )
+              if (h('B2')) this.revealMines(4)
+              this.archive = h('A2') ? [num] : []
+            }
+          }
+          break
         case 'chain': {
           if (!this.chance(h('A1') ? 0.4 : h('A') ? 0.3 : 0.2) && !(h('A2') && this.chance(0.1)))
             break
@@ -404,7 +759,7 @@ export class Game {
             for (let k = 0; k < more.length && count < 50; k++)
               if (this.chance(0.2)) {
                 count++
-                more.push(...this.nearby(more[k], 3))
+                more.push(...this.nearby(more[k], b.transcendent ? 9 : 3))
               }
           }
           break
@@ -418,7 +773,9 @@ export class Game {
             break
           }
           this.unlucky = 0
-          let n = (h('B1') ? 30 : h('B') ? 20 : 12) * (h('final') && this.chance(0.2) ? 3 : 1)
+          let n =
+            (h('B1') ? 30 : h('B') ? 20 : 12) *
+            (h('final') && this.chance(b.transcendent ? 0.8 : 0.2) ? 3 : 1)
           if (h('B2')) n -= this.randomDig(2, (j) => !this.numbers[j]).length
           this.randomDig(n)
           break
@@ -428,7 +785,7 @@ export class Game {
             this.nearby(i, h('B1') ? 15 : h('B') ? 9 : 5)
             if (h('A2')) this.confirm(this.nearest(i, 1, (j) => !!this.mines[j] && !this.flags[j]))
             if (h('B2')) this.nearby(i, 6, past)
-            if (h('final')) this.reveal(this.square(i, 2))
+            if (h('final')) this.reveal(this.square(i, b.transcendent ? 5 : 2))
           }
           break
         case 'echo':
@@ -442,11 +799,14 @@ export class Game {
               h('B2') ? Math.min(16, 6 + this.streak * 2) : h('B1') ? 10 : h('B') ? 6 : 3,
             )
             this.streak++
-            if (++this.echoes % 5 === 0 && h('final')) this.reveal(this.square(i, 2))
+            if (++this.echoes % (b.transcendent ? 1 : 5) === 0 && h('final'))
+              this.reveal(this.square(i, 2))
           } else this.streak = 0
           this.recent = [num, ...this.recent.slice(0, 1)]
       }
+      done()
     }
+    this.powerPulse(i)
   }
   private survey(h: (n: Node) => boolean) {
     const adj = this.adj
@@ -475,34 +835,46 @@ export class Game {
         this.randomDig(h('B2') ? 12 : 6)
         continue
       }
-      const count = (h('A2') ? 4 : 0) + (h('final') ? 12 : 0)
-      if (count) {
-        const border = new Set<number>()
-        for (const c of this.changed.slice(start))
-          for (const j of this.adj[c]) if (this.free(j) && !this.rocks[j]) border.add(j)
-        this.reveal(this.take([...border], count))
-      }
+      const count = (h('A2') ? 4 : 0) + (h('final') ? (this.rare('cave') ? 48 : 12) : 0)
+      if (count) this.border(this.changed.slice(start), count)
     }
   }
 
   targetArea(id: Active, i: number) {
-    if (id === 'radar') return this.square(i, this.has(id, 'B1') ? 4 : this.has(id, 'B') ? 3 : 2)
+    if (id === 'strike')
+      return this.square(
+        i,
+        this.extraStrikes ? 1 : this.has(id, 'B1') ? 3 : this.has(id, 'B') ? 2 : 1,
+      )
+    if (id === 'compass') return this.square(i, 1)
+    if (id === 'radar') {
+      const r = this.has(id, 'B1') ? 4 : this.has(id, 'B') ? 3 : 2
+      if (!this.rare(id)) return this.square(i, r)
+      const step = r * 2 + 1
+      const cx = clamp(i % this.size, r, this.size - step - r - 1),
+        cy = clamp(Math.floor(i / this.size), r, this.size - step - r - 1)
+      return [0, step, this.size * step, this.size * step + step].flatMap((d) =>
+        this.square(this.index(cx, cy) + d, r),
+      )
+    }
     const sx = this.last % this.size,
       sy = Math.floor(this.last / this.size)
     const dx = (i % this.size) - sx,
       dy = Math.floor(i / this.size) - sy
     if (!dx && !dy) return []
     const angle = (Math.round((Math.atan2(dy, dx) * 4) / Math.PI) * Math.PI) / 4
-    const vx = Math.round(Math.cos(angle)),
-      vy = Math.round(Math.sin(angle))
+
     const distance = this.has(id, 'B1') ? 24 : this.has(id, 'B') ? 14 : 8
     const spread = this.has(id, 'B2') ? 1 : 0
     const cells = new Set<number>()
-    for (const sign of this.has(id, 'A2') ? [1, -1] : [1]) {
+    const angles = this.rare(id) ? [0, 1, 2, 3] : this.has(id, 'A2') ? [0, 2] : [0]
+    for (const turn of angles) {
+      const vx = Math.round(Math.cos(angle + (turn * Math.PI) / 2)),
+        vy = Math.round(Math.sin(angle + (turn * Math.PI) / 2))
       let end = -1
       for (let d = 1; d <= distance; d++) {
-        const x = sx + vx * d * sign,
-          y = sy + vy * d * sign
+        const x = sx + vx * d,
+          y = sy + vy * d
         if (this.index(x, y) < 0) break
         end = this.index(x, y)
         for (let t = -spread; t <= spread; t++) {
@@ -516,19 +888,43 @@ export class Game {
   }
   use(id: Active, i: number) {
     const b = this.power(id)
-    if (!b?.charges || this.blocked || i < 0 || i >= this.total) return
+    if (!b || !this.ready(id) || this.blocked || i < 0 || i >= this.total) return
     const area = this.targetArea(id, i)
     if (!area.length) return
     this.start()
-    b.charges--
-    if (id === 'radar' || this.has(id, 'final'))
+    const extra = id === 'strike' && this.extraStrikes > 0
+    const done = this.capture('activate', id === 'drone' ? this.last : i, id)
+    if (extra) this.extraStrikes--
+    else b.charges--
+    if (id === 'radar' || (id === 'drone' && this.has(id, 'final')))
       this.confirm(area, this.has(id, 'final') ? Infinity : this.has(id, 'B2') ? 5 : 2)
-    if (id === 'drone') this.reveal(area)
+    if (id === 'compass') this.point(i)
+    if (id === 'strike') {
+      if (!extra && this.has(id, 'B2')) this.confirm(area, 3)
+      if (!extra && this.has(id, 'final')) this.extraStrikes = b.transcendent ? 4 : 1
+    }
+    if (id === 'drone' || id === 'strike') this.reveal(area)
+    done(true)
+    if (!extra && this.cursed('heat')) {
+      this.heatTurns = 5
+      this.heatSource = id
+      this.capture('curse', i, 'heat')(true)
+    }
+    if (!extra && this.cursed('surge') && this.rand() < 0.25) {
+      const affected = this.powers.filter((p) => p.id !== id && this.manual(p.id) && p.ticks > 0)
+      if (affected.length) {
+        for (const p of affected) p.ticks = Math.floor(p.ticks / 2)
+        this.capture('curse', i, 'surge')(true)
+      }
+    }
     this.message = trees[id].base[0] + ' 사용 완료'
     this.finish()
   }
+  private mineDestination(i: number) {
+    return this.free(i) && !this.rocks[i] && !this.safe[i] && !this.sealed[i]
+  }
   private moveMines() {
-    const dest = this.sample((j) => this.free(j) && !this.rocks[j], 5)
+    const dest = this.sample((j) => this.mineDestination(j), 5)
     const from = this.sample((j) => !!this.mines[j] && !this.flags[j], dest.length)
     from.forEach((j, k) => {
       this.mines[j] = 0
@@ -546,12 +942,15 @@ export class Game {
       limit,
       this.remaining - 1,
       this.find((i) => !!this.mines[i] && !this.flags[i]).length,
-      this.find((j) => this.free(j) && !this.rocks[j]).length,
+      this.find((j) => this.mineDestination(j)).length,
     )
   }
   private penalize(id: Curse) {
     this.penalties.push(id)
     switch (id) {
+      case 'diagonal':
+      case 'ring':
+      case 'hex':
       case 'cross':
       case 'wide':
       case 'knight':
@@ -561,14 +960,19 @@ export class Game {
         this.recount()
         break
       case 'breed': {
-        const targets = this.sample((j) => this.free(j) && !this.rocks[j], this.breedLimit())
+        const targets = this.sample((j) => this.mineDestination(j), this.breedLimit())
         for (const j of targets) this.mines[j] = 1
         this.mineCount += targets.length
         this.recount()
         break
       }
+      case 'seal': {
+        const safe = this.find((j) => !this.mines[j] && !this.open[j] && !this.safe[j])
+        for (const j of this.take(safe, Math.ceil(safe.length * 0.1))) this.sealed[j] = 1
+        break
+      }
       case 'rock': {
-        const safe = this.find((j) => !this.mines[j] && !this.open[j])
+        const safe = this.find((j) => !this.mines[j] && !this.open[j] && !this.safe[j])
         for (const j of this.take(safe, Math.ceil(safe.length * 0.12))) this.rocks[j] = 1
         break
       }
@@ -580,31 +984,38 @@ export class Game {
         break
     }
   }
+  private suitable(id: Curse) {
+    if (this.cursed(id)) return false
+    if (patterns.some((p) => p === id)) return this.pattern === 'standard'
+    switch (id) {
+      case 'breed':
+        return this.breedLimit() > 0
+      case 'unknown':
+        return !this.cursed('veil')
+      case 'veil':
+        return !this.cursed('unknown')
+      case 'heavy':
+        return this.powers.some(
+          (p) =>
+            ['chain', 'glove', 'luck'].includes(p.id) || (p.id === 'water' && p.path.includes('B')),
+        )
+      case 'drain':
+        return this.powers.some((p) => this.interval(p.id) > 0)
+      case 'heat':
+      case 'surge':
+        return this.powers.filter((p) => this.manual(p.id)).length >= 2
+      case 'jam':
+        return this.powers.some((p) => p.id !== 'life')
+      case 'weak':
+        return this.powers.some((p) => !['radar', 'capacitor'].includes(p.id))
+      default:
+        return true
+    }
+  }
   private offer() {
     if (this.curseTurn) {
-      const eligible = keys(curses).filter(
-        (id) =>
-          !this.cursed(id) &&
-          (this.pattern === 'standard' || !patterns.some((p) => id === p)) &&
-          (id !== 'breed' || this.breedLimit() > 0),
-      )
-      // Prefer relevant curses. Passive modifiers can still affect later upgrades.
-      const useful = eligible.filter((id) =>
-        id === 'heavy'
-          ? this.powers.some((p) => ['chain', 'glove', 'luck'].includes(p.id))
-          : id === 'drain'
-            ? this.powers.some((p) => this.interval(p.id) > 0)
-            : true,
-      )
-      const draw = this.take(useful, 3)
-      if (draw.length < 3 && this.cursed('breed') && this.breedLimit() > 0) draw.push('breed')
-      draw.push(
-        ...this.take(
-          eligible.filter((id) => !draw.includes(id)),
-          3 - draw.length,
-        ),
-      )
-      // If breeding is impossible late in a run, offer a replacement pattern, never a stacked scan.
+      const candidates = keys(curses).filter((id) => this.suitable(id))
+      const draw = this.take(candidates, 3)
       if (draw.length < 3)
         draw.push(
           ...this.take(
@@ -618,18 +1029,42 @@ export class Game {
     const upgrades: Card[] = this.powers.flatMap((b) =>
       next(b.path).map((node) => ({ kind: 'power' as const, id: b.id, node })),
     )
-    const pool: Card[] =
-      this.powers.length === 3
+    const fresh: Card[] =
+      this.powers.length >= slots
         ? []
         : keys(trees)
-            .filter((id) => !this.power(id))
+            .filter(
+              (id) =>
+                !this.power(id) &&
+                (id !== 'capacitor' || this.powers.some((b) => this.interval(b.id) > 0)),
+            )
             .map((id) => ({ kind: 'power', id, node: 'base' }))
-    const pick = this.take(upgrades, 1)
-    pool.push(...upgrades.slice(1))
-    pick.push(...this.take(pool, 3 - pick.length))
-    if (pick.length < 3)
-      for (const id of this.take(keys(supplies), 3 - pick.length)) pick.push({ kind: 'supply', id })
-    this.hand = this.take(pick, 3)
+    const pick = [...this.take(upgrades, 1), ...this.take(fresh, 1)]
+    pick.push(...this.take([...fresh.slice(1), ...upgrades.slice(1)], 3 - pick.length))
+    if (pick.length < 3) {
+      const all = keys(supplies)
+      const useful = all.filter((id) => {
+        if (id === 'battery')
+          return this.powers.some(
+            (b) =>
+              this.interval(b.id) > 0 && (!this.capacity(b.id) || b.charges < this.capacity(b.id)),
+          )
+        if (id === 'mark') return this.mines.some((m, j) => !!m && !this.flags[j])
+        if (id === 'safe')
+          return this.open.some((_, j) => this.free(j) && !this.rocks[j] && !this.safe[j])
+        if (id === 'dig') return this.open.some((_, j) => this.available(j))
+        return true
+      })
+      const selected = this.take(useful, 3 - pick.length)
+      selected.push(
+        ...this.take(
+          all.filter((id) => !selected.includes(id)),
+          3 - pick.length - selected.length,
+        ),
+      )
+      for (const id of selected) pick.push({ kind: 'supply', id })
+    }
+    this.hand = this.take(pick, 3).map((c) => rollFinal(c, () => this.rand()))
   }
   choose(card: Card) {
     if (!this.hand.includes(card) || this.status !== 'playing') return
@@ -638,18 +1073,44 @@ export class Game {
     this.claimed++
     this.message = describe(card)[0] + ' 적용'
     const { id } = card
+    const done = this.capture(
+      card.kind === 'curse'
+        ? 'curse'
+        : card.kind === 'power' && card.transcendent
+          ? 'transcend'
+          : card.kind === 'supply'
+            ? 'activate'
+            : 'upgrade',
+      this.last,
+      card.id,
+    )
     if (card.kind === 'curse') this.penalize(card.id)
     if (card.kind === 'supply') {
+      if (id === 'safe') this.markSafe(this.last, 5)
+      if (id === 'battery') {
+        done(true)
+        this.recharge(true)
+        this.finish()
+        return
+      }
       if (id === 'mark') this.revealMines(3)
-      if (id === 'dig') this.randomDig(Math.ceil(0.003 * this.total))
+      if (id === 'dig')
+        this.reveal(
+          this.sample((j) => this.available(j), Math.ceil(0.003 * this.total)),
+          false,
+          true,
+        )
       if (id === 'guard') this.guards++
     }
     if (card.kind === 'power') {
-      if (card.node === 'base') this.powers.push({ id: card.id, path: [], ticks: 0, charges: 0 })
+      if (card.node === 'base')
+        this.powers.push({ id: card.id, path: [], ticks: 0, charges: 0, transcendent: false })
       else {
         const b = this.power(card.id)!
         const prior = this.revivalBonus()
         b.path.push(card.node)
+        if (card.node === 'final') b.transcendent = !!card.transcendent
+        if (id === 'capacitor' && card.node === 'A2') this.recharge()
         if (id === 'glove' && card.node === 'final') b.charges = 1
         if (id === 'life' && this.deathRemaining >= 0) {
           this.randomDig(this.revivalBonus() - prior)
@@ -659,6 +1120,7 @@ export class Game {
         }
       }
     }
+    done(true)
     this.finish()
   }
 }

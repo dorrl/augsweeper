@@ -127,8 +127,10 @@ describe('rewards', () => {
   })
   it('offers only supplies at max build', () => {
     const g = started()
-    for (const id of ['life', 'echo', 'luck'] as const) build(g, id, 'A', 'A1', 'final')
-    g.revealed = threshold(13, g.total) - 1
+    for (const id of ['life', 'echo', 'luck', 'radar', 'drone', 'glove'] as const)
+      build(g, id, 'A', 'A1', 'final')
+    g.claimed = 25
+    g.revealed = threshold(26, g.total) - 1
     g.dig(g.numbers.findIndex((n, i) => n > 0 && !g.mines[i] && !g.open[i]))
     expect(g.hand.map((c) => c.kind)).toEqual(['supply', 'supply', 'supply'])
   })
