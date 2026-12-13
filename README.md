@@ -21,7 +21,7 @@ npm ci
 npm run dev
 ```
 
-Vite가 표시하는 주소의 `/augsweeper/`에서 플레이합니다. 브라우저의 IndexedDB에 진행 중인 게임 하나와 보상 카드, 난수 상태, 시야를 저장합니다. 설정은 localStorage에 저장됩니다. 도메인이나 포트가 다르면 저장 데이터도 분리됩니다.
+Vite가 표시하는 루트 주소에서 플레이합니다. 브라우저의 IndexedDB에 진행 중인 게임 하나와 보상 카드, 난수 상태, 시야를 저장합니다. 설정은 localStorage에 저장됩니다. 도메인이나 포트가 다르면 저장 데이터도 분리됩니다.
 
 | 조작 | PC | 터치 |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ npm run simulate
 
 ## GitHub Pages
 
-저장소의 **Settings → Pages → Build and deployment → Source**에서 **GitHub Actions**를 선택합니다. `main`에 푸시하거나 Actions에서 **Verify and deploy Augsweeper**를 `main` 대상으로 실행하면 테스트와 빌드를 거쳐 `dist`를 배포합니다. Pull request에서는 검증만 수행합니다. 프로젝트 경로는 `/augsweeper/`로 설정되어 있습니다.
+저장소의 **Settings → Pages → Build and deployment → Source**에서 **GitHub Actions**를 선택합니다. `main`에 푸시하거나 Actions에서 **Verify and deploy Augsweeper**를 `main` 대상으로 실행하면 테스트와 빌드를 거쳐 `dist`를 배포합니다. Pull request에서는 검증만 수행합니다. Vite의 `base`를 `./`로 설정해 정적 파일을 문서 기준 상대 경로로 불러옵니다. 같은 빌드를 커스텀 도메인 루트(`https://augsweeper.dorrl.com/`)와 GitHub Pages 프로젝트 경로(`/augsweeper/`)에 배포할 수 있습니다.
 
 ## 라이선스
 
