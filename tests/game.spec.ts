@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { Game } from '../src/game/game'
+import { trees } from '../src/game/catalog'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 async function start(p: Page, seed = '4') {
   await p.goto('./')
@@ -148,7 +149,16 @@ test.describe('mobile', () => {
     await expect(p.locator('.card .miniDemo')).toBeVisible()
     await expect(p.locator('.cardIntro')).toContainText('1번째')
     await p.getByTestId('reward').nth(1).tap()
+    await expect(p.locator('.chosen .pickCheck')).toBeVisible()
+    // The selection must already be saved while the check mark is still animating.
+    await p.reload()
     await expect(p.locator('.cardIntro')).toContainText('2번째')
+    await expect(p.locator('.basic .originalPower').first()).toContainText(trees.banner.base[1])
+    const hand = await p.getByTestId('reward').allTextContents()
+    await p.locator('.owned button').tap()
+    await expect(p.locator('.powerDetails canvas')).toHaveAccessibleName('깃발 전문가 효과 예시')
+    await button(p, '닫기').tap()
+    expect(await p.getByTestId('reward').allTextContents()).toEqual(hand)
   })
 })
 
@@ -170,9 +180,15 @@ test('preview is independent and a rolled transcendent final survives reload', a
   await expect(p.locator('.miniDemo')).toHaveCount(0)
   expect(await cards.allTextContents()).toEqual(before)
   await cards.first().click()
+  await expect(p.locator('.chosen')).toHaveCSS('animation-name', 'chosen')
+  await expect(p.locator('.new .originalPower')).toHaveCount(0)
+  await expect(p.locator('.basic .originalPower').first()).toContainText(trees.strike.base[1])
+  await expect(p.locator('.basic .rewardDesc').first()).toHaveText(trees.strike.A[1])
   await p.locator('.basic .chooseCard').first().click()
+  await expect(p.locator('.advanced .originalPower').first()).toContainText(trees.strike.base[1])
   await p.locator('.advanced .chooseCard').first().click()
   await expect(p.locator('.rare .badge')).toContainText('초월 강화')
+  await expect(p.locator('.rare .originalPower')).toContainText(trees.strike.base[1])
   await expect(p.locator('.rare .comparison')).toContainText('일반 최종')
   await p.reload()
   await expect(p.locator('.rare')).toContainText('궤도 타격')
@@ -180,11 +196,35 @@ test('preview is independent and a rolled transcendent final survives reload', a
   await expect(p.locator('.slot.ascended')).toContainText('정밀 타격')
   await expect(p.locator('.effectNotes .gold')).toContainText('초월')
   await expect(p.locator('.card.curse')).toHaveCount(3)
-  await cards.first().click()
+  await cards.filter({ hasText: '봉인된 대지' }).click()
   await expect(cards).toHaveCount(0)
   await p.reload()
   await expect(p.locator('.slot.ascended')).toContainText('정밀 타격')
   await expect(p.locator('.effectNotes')).toHaveCount(0)
+  await p.locator('.slot.ascended').click()
+  await expect(p.locator('.powerDetails canvas')).toHaveAccessibleName('궤도 타격 효과 예시')
+  await expect(p.locator('.powerDetails')).toContainText(trees.strike.base[1])
+  await p.keyboard.press('Escape')
+
+  // Charge the equipped ability without starting another reward round.
+  const g = new Game(2, '83')
+  g.dig(5050)
+  const cells = g.square(5050, 6).filter((i) => g.numbers[i] && !g.mines[i] && !g.open[i])
+  const pos = await center(p)
+  for (const i of cells.slice(0, 15)) {
+    await p.getByTestId('board').click({
+      position: {
+        x: pos.x + ((i % 100) - 50) * 32,
+        y: pos.y + (Math.floor(i / 100) - 50) * 32,
+      },
+    })
+  }
+  await button(p, '정밀 타격 효과 보기').click()
+  await expect(p.locator('.powerDetails canvas')).toBeVisible()
+  await button(p, '닫기').click()
+  await p.locator('.slot.ready').click()
+  await expect(p.locator('.slot.aiming')).toHaveCount(1)
+  await expect(p.locator('.powerDetails')).toHaveCount(0)
 })
 test('reduced motion setting and immediate static previews', async ({ page: p }) => {
   await p.emulateMedia({ reducedMotion: 'reduce' })

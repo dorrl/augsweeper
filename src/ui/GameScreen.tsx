@@ -11,10 +11,10 @@ import {
   CircleCheck,
   X,
 } from 'lucide-react'
-import { levels, trees, type Power, slots } from '../game/catalog'
+import { levels, trees, type Power, type Card, slots } from '../game/catalog'
 import { threshold } from '../game/board'
 import { type Game, type Active } from '../game/game'
-import { Hand, Inventory, Notices } from './Rewards'
+import { Hand, Inventory, Notices, type HandView } from './Rewards'
 import { Session, tone, type Settings } from './session'
 import { Board } from './Board'
 import { Modal } from './Modal'
@@ -69,12 +69,19 @@ export function GameScreen({
   const [time, setTime] = useState(session.seconds)
   const over = g.status !== 'playing'
   const reward = g.hand.length > 0
+  const [leaving, setLeaving] = useState<{ card: Card; view: HandView } | null>(null)
   const [settled, setSettled] = useState(g.revision)
   const [note, setNote] = useState(-1)
   const showing = settled === g.revision || settings.motion !== 'full'
   useEffect(() => {
+    if (!leaving) return
+    // Fallback for browsers that cancel the CSS animation.
+    const id = setTimeout(() => setLeaving(null), 650)
+    return () => clearTimeout(id)
+  }, [leaving])
+  useEffect(() => {
     const rev = g.revision
-    if (!over && !reward) return
+    if (leaving || (!over && !reward)) return
     const id = setTimeout(
       () => setSettled(rev),
       over
@@ -86,18 +93,30 @@ export function GameScreen({
             : 145,
     )
     return () => clearTimeout(id)
-  }, [g.revision, over, reward])
+  }, [g.revision, over, reward, leaving])
   useEffect(() => {
-    if (note < 0) return
+    if (leaving || note < 0) return
     const id = setTimeout(() => setNote(-1), 1550)
     return () => clearTimeout(id)
-  }, [note])
-  const frozen = paused || map || over || reward
+  }, [note, leaving])
+  const frozen = paused || map || over || reward || !!leaving
   const start = threshold(g.claimed, g.total),
     end = threshold(g.claimed + 1, g.total)
   const progress = Math.min(end - start, g.revealed - start)
   function activate(id: Power) {
     if (!frozen && g.ready(id)) setActive(active === id ? null : id)
+  }
+  function choose(card: Card) {
+    if (leaving || !g.hand.includes(card)) return
+    if (settings.motion === 'full') {
+      // Save the choice now. Only the outgoing cards keep their pre-upgrade view.
+      const { hand, powers, events, claimed, pending, curseTurn } = g
+      setLeaving({
+        card,
+        view: { hand, powers: structuredClone(powers), events, claimed, pending, curseTurn },
+      })
+    }
+    play(() => g.choose(card))
   }
   function play(fn: () => void) {
     if (session.act(fn)) {
@@ -177,17 +196,17 @@ export function GameScreen({
         </div>
       </section>
       <div className="playArea">
-        {note === g.revision && <Notices key={note} g={g} />}
+        {!leaving && note === g.revision && <Notices key={note} g={g} />}
         <Board
           session={session}
           mapOpen={map}
           onMap={setMap}
-          disabled={paused || reward || (over && result)}
+          disabled={paused || !!leaving || reward || (over && result)}
           active={active}
-          settings={settings}
+          settings={leaving ? { ...settings, motion: 'off' } : settings}
           play={play}
         />
-        <Inventory game={g} activate={activate} active={active} />
+        <Inventory game={g} activate={activate} active={active} motion={settings.motion} />
       </div>
       <div className="notice" key={g.revision} role="status">
         {!!g.veiled.length && !frozen && (
@@ -217,12 +236,14 @@ export function GameScreen({
             : '다음 저주까지 ' + (5 - (g.claimed % 5)) + '회')
         )}
       </div>
-      {reward && showing && !paused && (
+      {(leaving || (reward && showing)) && !paused && (
         <Hand
-          key={g.claimed}
+          key={leaving?.view.claimed ?? g.claimed}
           motion={settings.motion}
-          g={g}
-          choose={(c) => play(() => g.choose(c))}
+          g={leaving?.view ?? g}
+          picked={leaving?.card}
+          finish={() => setLeaving(null)}
+          choose={choose}
         />
       )}
       {over && result && showing && !paused && (
