@@ -584,7 +584,7 @@ dialog summary p,
 dialog.wide {
   max-width: min(930px, 95vw);
 }
-.wide .modalHead {
+.wide > .dialogBody > .modalHead {
   justify-content: center;
   margin-bottom: 10px;
 }
@@ -1241,7 +1241,7 @@ body:has(.game) {
   flex-wrap: wrap;
   margin: -12px 0 18px;
 }
-.owned span {
+.owned button {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1261,7 +1261,7 @@ body:has(.game) {
   .owned {
     gap: 4px;
   }
-  .owned span {
+  .owned button {
     padding: 3px 6px;
     font-size: 11px;
   }

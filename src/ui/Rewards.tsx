@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Plus, Zap, LockKeyhole, ArrowRight, ChevronDown } from 'lucide-react'
+import { useState, type CSSProperties } from 'react'
+import { Plus, Zap, LockKeyhole, ArrowRight, ChevronDown, Check, Play } from 'lucide-react'
 import {
   trees,
   curses,
@@ -18,28 +18,61 @@ import { Preview, useDemo } from './Preview'
 import type { Motion } from './session'
 import { Modal } from './Modal'
 
+function PowerDetails({
+  build,
+  motion,
+  close,
+}: {
+  build: Build
+  motion: Motion
+  close: () => void
+}) {
+  const { id, path, transcendent } = build
+  const card: Card = { kind: 'power', id, node: path.at(-1) ?? 'base', transcendent }
+  return (
+    <Modal title={trees[id].base[0]} onClose={close}>
+      <div className={'powerDetails' + (transcendent ? ' ascended' : '')}>
+        <Preview card={card} path={path} motion={motion} />
+        {nodes
+          .filter((n) => n === 'base' || path.includes(n))
+          .map((n) => {
+            const [title, desc] = describe({ ...card, node: n })
+            return (
+              <div key={n}>
+                <h3>{n === 'base' ? '기본 효과' : title}</h3>
+                <p>{desc}</p>
+              </div>
+            )
+          })}
+      </div>
+    </Modal>
+  )
+}
+
+export type HandView = Pick<
+  Game,
+  'hand' | 'powers' | 'events' | 'claimed' | 'pending' | 'curseTurn'
+>
+
 export function Hand({
   g,
   choose,
   motion,
+  picked,
+  finish,
 }: {
-  g: Game
+  g: HandView
   choose: (c: Card) => void
   motion: Motion
+  picked?: Card
+  finish: () => void
 }) {
   const demo = useDemo()
-  const [picked, setPicked] = useState<Card | null>(null)
-  const timer = useRef(0)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const [details, setDetails] = useState<Build | null>(null)
   function select(card: Card) {
     if (picked) return
     demo.stop()
-    if (motion !== 'full') {
-      choose(card)
-      return
-    }
-    setPicked(card)
-    timer.current = window.setTimeout(() => choose(card), 150)
+    choose(card)
   }
   return (
     <Modal wide title={g.curseTurn ? '해로운 증강을 선택하세요' : '증강을 선택하세요'}>
@@ -55,17 +88,32 @@ export function Hand({
           e.type === 'charge',
       ) && <Notices g={g} summary />}
       {!!g.powers.length && (
-        <div className="owned">
+        <div className="owned" inert={!!picked}>
           {g.powers.map((b) => (
-            <span key={b.id} className={b.transcendent ? 'ascended' : ''}>
+            <button
+              key={b.id}
+              className={b.transcendent ? 'ascended' : ''}
+              onClick={() => {
+                demo.stop()
+                setDetails(b)
+              }}
+            >
               <Emblem id={b.id} />
               {trees[b.id].base[0]} ·{' '}
-              {b.transcendent ? '초월' : b.path.length === 3 ? '최종' : b.path.length + '강'}
-            </span>
+              {b.transcendent
+                ? '초월'
+                : b.path.length === 3
+                  ? '최종'
+                  : b.path.length
+                    ? b.path.length + '강'
+                    : '기본'}
+              <Play />
+            </button>
           ))}
         </div>
       )}
-      <div className={'cards' + (picked ? ' picking' : '')}>
+      {details && <PowerDetails build={details} motion={motion} close={() => setDetails(null)} />}
+      <div className={'cards' + (picked ? ' picking' : '')} inert={!!picked}>
         {g.hand.map((c) => {
           const rarity =
             c.kind !== 'power'
@@ -89,7 +137,7 @@ export function Hand({
             supply: '◇ 일회용 보급',
           }[rarity]
           const [title, desc] = describe(c)
-          const build = c.kind === 'power' ? g.power(c.id) : undefined
+          const build = c.kind === 'power' ? g.powers.find((b) => b.id === c.id) : undefined
           const rank = build?.path.length ?? 0
           const action = {
             new: '획득하기',
@@ -106,33 +154,49 @@ export function Hand({
             <article
               key={key}
               className={'card ' + rarity + (picked === c ? ' chosen' : '')}
+              onAnimationEnd={(e) => {
+                if (picked === c && e.target === e.currentTarget && e.animationName === 'chosen')
+                  finish()
+              }}
               {...demo.bind(key)}
             >
               <button className="chooseCard" data-testid="reward" onClick={() => select(c)}>
                 <span className="rewardArt">
                   <Emblem id={c.id} />
                   {preview && <Preview motion={motion} card={c} path={build?.path} />}
+                  {picked === c && (
+                    <span className="pickCheck" aria-hidden>
+                      <Check />
+                    </span>
+                  )}
                 </span>
                 <span className="rewardText">
-                  <span className="badge">{badge}</span>
-                  {build && (
-                    <span className="powerFrom">
-                      <Emblem id={build.id} />
-                      {trees[build.id].base[0]}
+                  <span className="rewardHeading">
+                    <span className="badge">{badge}</span>
+                    {build && (
                       <small>
-                        {rank}강 →{' '}
+                        {rank === 0 ? '기본' : rank + '강'} →{' '}
                         {rank === 2
                           ? c.kind === 'power' && c.transcendent
                             ? '초월'
                             : '최종'
                           : rank + 1 + '강'}
                       </small>
-                    </span>
-                  )}
+                    )}
+                  </span>
                   <strong>{title}</strong>
                   <span className="rewardDesc">{desc}</span>
                   {c.kind === 'power' && c.transcendent && (
                     <span className="comparison">일반 최종 · {trees[c.id].final[1]}</span>
+                  )}
+                  {build && (
+                    <span className="originalPower">
+                      <span className="powerFrom">
+                        <Emblem id={build.id} />
+                        {trees[build.id].base[0]} · 기본 효과
+                      </span>
+                      {trees[build.id].base[1]}
+                    </span>
                   )}
                   <span className="chooseAction">
                     {action}
@@ -153,10 +217,12 @@ export function Inventory({
   game: g,
   activate,
   active,
+  motion,
 }: {
   game: Game
   activate: (p: Power) => void
   active: Active | null
+  motion: Motion
 }) {
   const [details, setDetails] = useState<Build | null>(null)
   const [collapsed, collapse] = useState(false)
@@ -193,58 +259,68 @@ export function Inventory({
           const triggered = g.events.some((e) => e.sourceId === id)
           const progress = b.charges || ready ? 1 : interval ? Math.min(1, b.ticks / interval) : 0
           return (
-            <button
-              className={[
-                'slot',
-                active === id ? 'aiming' : '',
-                b.transcendent ? 'ascended' : '',
-                ready ? 'ready' : '',
-                locked ? 'locked' : '',
-              ].join(' ')}
-              key={id}
-              onClick={() => (ready ? activate(id) : setDetails(b))}
-              title={trees[id].base[1]}
-            >
-              <span className="slotKey">{i + 1}</span>
-              <span
-                key={triggered ? g.revision : 0}
-                className={'chargeRing' + (triggered ? ' lit' : '')}
-                style={{ '--progress': progress * 360 + 'deg' } as CSSProperties}
+            <div className="equipped" key={id}>
+              <button
+                className={[
+                  'slot',
+                  active === id ? 'aiming' : '',
+                  b.transcendent ? 'ascended' : '',
+                  ready ? 'ready' : '',
+                  locked ? 'locked' : '',
+                ].join(' ')}
+                onClick={() => (ready ? activate(id) : setDetails(b))}
+                title={trees[id].base[1]}
               >
-                <Emblem id={id} />
-              </span>
-              <b>{trees[id].base[0]}</b>
-              <span className="rank">
-                {[1, 2, 3].map((n) => (
-                  <i key={n} className={path.length >= n ? 'filled' : ''} />
-                ))}
-                <small>
-                  {locked ? (
-                    <>
-                      <LockKeyhole />
-                      {locked}턴
-                    </>
-                  ) : id === 'life' ? (
-                    g.lives + '회'
-                  ) : id === 'archive' ? (
-                    g.archive.length + ' / ' + (g.has(id, 'A1') ? 2 : g.has(id, 'A') ? 3 : 4)
-                  ) : id === 'strike' && g.extraStrikes ? (
-                    '추가 ' + g.extraStrikes
-                  ) : b.charges ? (
-                    <>
-                      <Zap />
-                      {b.charges}
-                    </>
-                  ) : interval ? (
-                    b.ticks + '/' + interval
-                  ) : b.transcendent ? (
-                    '초월'
-                  ) : (
-                    ''
-                  )}
-                </small>
-              </span>
-            </button>
+                <span className="slotKey">{i + 1}</span>
+                <span
+                  key={triggered ? g.revision : 0}
+                  className={'chargeRing' + (triggered ? ' lit' : '')}
+                  style={{ '--progress': progress * 360 + 'deg' } as CSSProperties}
+                >
+                  <Emblem id={id} />
+                </span>
+                <b>{trees[id].base[0]}</b>
+                <span className="rank">
+                  {[1, 2, 3].map((n) => (
+                    <i key={n} className={path.length >= n ? 'filled' : ''} />
+                  ))}
+                  <small>
+                    {locked ? (
+                      <>
+                        <LockKeyhole />
+                        {locked}턴
+                      </>
+                    ) : id === 'life' ? (
+                      g.lives + '회'
+                    ) : id === 'archive' ? (
+                      g.archive.length + ' / ' + (g.has(id, 'A1') ? 2 : g.has(id, 'A') ? 3 : 4)
+                    ) : id === 'strike' && g.extraStrikes ? (
+                      '추가 ' + g.extraStrikes
+                    ) : b.charges ? (
+                      <>
+                        <Zap />
+                        {b.charges}
+                      </>
+                    ) : interval ? (
+                      b.ticks + '/' + interval
+                    ) : b.transcendent ? (
+                      '초월'
+                    ) : (
+                      ''
+                    )}
+                  </small>
+                </span>
+              </button>
+              {ready && (
+                <button
+                  className="slotPreview"
+                  aria-label={trees[id].base[0] + ' 효과 보기'}
+                  onClick={() => setDetails(b)}
+                >
+                  <Play />
+                </button>
+              )}
+            </div>
           )
         })}
       </div>
@@ -268,30 +344,17 @@ export function Inventory({
           ))}
         </div>
       )}
-      {details && (
-        <Modal title={trees[details.id].base[0]} onClose={() => setDetails(null)}>
-          {nodes
-            .filter((n) => n === 'base' || details.path.includes(n))
-            .map((n) => {
-              const [title, desc] = describe({
-                kind: 'power',
-                id: details.id,
-                node: n,
-                transcendent: details.transcendent,
-              })
-              return (
-                <div key={n}>
-                  <h3>{n === 'base' ? '기본 효과' : title}</h3>
-                  <p>{desc}</p>
-                </div>
-              )
-            })}
-        </Modal>
-      )}
+      {details && <PowerDetails build={details} motion={motion} close={() => setDetails(null)} />}
     </aside>
   )
 }
-export function Notices({ g, summary = false }: { g: Game; summary?: boolean }) {
+export function Notices({
+  g,
+  summary = false,
+}: {
+  g: Pick<Game, 'powers' | 'events'>
+  summary?: boolean
+}) {
   const grouped = new Map<Source, { opened: number; found: number; label: string; rare: boolean }>()
   for (const e of g.events) {
     const id = e.sourceId
@@ -301,7 +364,7 @@ export function Notices({ g, summary = false }: { g: Game; summary?: boolean }) 
       defend: '방어',
       revive: '부활',
       transcend: '초월',
-      upgrade: g.power(id as Power)?.path.length ? '강화' : '획득',
+      upgrade: g.powers.find((b) => b.id === id)?.path.length ? '강화' : '획득',
       wait: '해제',
       curse: '저주',
       activate: '발동',

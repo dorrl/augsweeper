@@ -49,6 +49,10 @@
   --b: #ffb632;
   color: #774511;
 }
+.card.rare .rewardText {
+  position: relative;
+  z-index: 1;
+}
 .card.rare:after,
 .meter.full > div + div:after {
   content: '';
@@ -99,6 +103,19 @@
   padding: 18px 19px;
   gap: 9px;
 }
+.rewardHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.rewardHeading small {
+  font-size: 12px;
+  color: var(--tone);
+  font-weight: 650;
+}
 .badge {
   background: var(--tint);
   color: var(--tone);
@@ -125,18 +142,26 @@
   padding-top: 7px;
   border-top: 1px solid #ebe1c3;
 }
+.originalPower {
+  width: 100%;
+  background: #f5f6f8;
+  padding: 10px 12px;
+  color: #545a64;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.rare .originalPower {
+  background: #fff6dc;
+}
 .powerFrom {
   display: flex;
-  width: 100%;
   align-items: center;
   gap: 6px;
-  color: #555b66;
-  font-size: 14px;
-}
-.powerFrom small {
-  margin-left: auto;
+  color: #333840;
+  margin-bottom: 4px;
   font-weight: 650;
-  color: var(--tone);
 }
 .powerFrom .emblem,
 .curses .emblem,
@@ -230,13 +255,48 @@
   --b: #ffbb80;
 }
 .picking .card {
-  pointer-events: none;
-}
-.picking .card {
-  animation: dismiss 0.16s forwards;
+  animation: dismiss 0.33s ease-in forwards;
 }
 .picking .chosen {
-  animation: chosen 0.16s forwards;
+  animation: chosen 0.42s ease-out both;
+  border-color: var(--tone);
+  z-index: 1;
+}
+.picking .demoToggle {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.chosen .rewardArt > .emblem svg {
+  opacity: 0;
+  transition: opacity 0.08s;
+}
+.pickCheck {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  margin: auto;
+  width: min(44%, 64px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: white;
+  background: var(--tone);
+  box-shadow: 0 4px 14px #12182e26;
+  animation: confirmChoice 0.32s ease-out both;
+}
+.pickCheck:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 3px solid white;
+  border-radius: inherit;
+  animation: choiceWave 0.31s 0.09s ease-out both;
+}
+.pickCheck svg {
+  width: 56%;
+  height: 56%;
+  stroke-width: 3;
 }
 @media (hover: hover) {
   .card:hover {
@@ -279,7 +339,8 @@
   background: #fff4cc;
   color: #775000;
 }
-.book .miniDemo {
+.book .miniDemo,
+.powerDetails .miniDemo {
   position: relative;
   flex-shrink: 0;
   background: linear-gradient(135deg, #bdeddc, #9cc6f8);
@@ -313,6 +374,45 @@
 }
 
 /* Equipped powers */
+.powerDetails .miniDemo {
+  height: clamp(128px, 25dvh, 210px);
+}
+.powerDetails.ascended .miniDemo {
+  background: linear-gradient(135deg, #fff6bd, #f9bd5a);
+}
+.powerDetails h3 {
+  display: block;
+  font-size: 16px;
+  margin: 16px 0 4px;
+}
+.owned button:hover,
+.slotPreview:hover {
+  background: #e8edf3;
+}
+.equipped {
+  position: relative;
+}
+.equipped .slot {
+  height: 100%;
+}
+.slotPreview {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.slotPreview svg,
+.owned button > svg {
+  width: 12px;
+  height: 12px;
+  color: #435568;
+  fill: currentColor;
+}
+.slot.aiming .chargeRing {
+  animation: light 0.45s ease-out;
+}
 .inventory > .row {
   width: 100%;
   margin-bottom: 8px;
@@ -542,15 +642,47 @@ dialog[open] .dialogBody {
   }
 }
 @keyframes chosen {
-  to {
+  16% {
     transform: scale(0.96);
-    box-shadow: 0 0 0 3px var(--tone);
+  }
+  54% {
+    transform: translateY(-3px) scale(1.025);
+    box-shadow:
+      0 0 0 3px var(--tone),
+      0 12px 20px #19243622;
+  }
+  to {
+    transform: scale(1);
+    box-shadow: 0 0 0 2px var(--tone);
+  }
+}
+@keyframes confirmChoice {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes choiceWave {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2);
   }
 }
 @keyframes dismiss {
   to {
-    opacity: 0.25;
-    transform: translateY(5px);
+    opacity: 0.18;
+    transform: translateY(7px) scale(0.94);
   }
 }
 @keyframes ping {
@@ -596,7 +728,8 @@ dialog[open] .dialogBody {
   .rewardText {
     padding: 14px;
   }
-  .powerFrom {
+  .originalPower {
+    padding: 8px;
     font-size: 12px;
   }
   .rewardDesc {
@@ -604,6 +737,9 @@ dialog[open] .dialogBody {
   }
 }
 @media (max-width: 700px) {
+  .owned button {
+    min-height: 32px;
+  }
   .chooseCard {
     flex-direction: row;
     min-height: 124px;
@@ -625,6 +761,16 @@ dialog[open] .dialogBody {
   }
   .rewardText strong {
     font-size: 17px;
+  }
+  .originalPower {
+    padding: 6px 8px;
+    line-height: 1.35;
+  }
+  .powerFrom {
+    margin-bottom: 2px;
+  }
+  .rewardHeading small {
+    font-size: 11px;
   }
   .rewardDesc {
     font-size: 13px;
