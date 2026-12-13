@@ -14,6 +14,8 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current!
+    // Avoid focusing a reward button before the player chooses a card.
+    if (wide) d.querySelector('h2')?.setAttribute('autofocus', '')
     d.showModal()
     return () => d.close()
   }, [])
@@ -32,7 +34,7 @@ export function Modal({
     >
       <div className="dialogBody">
         <div className="row modalHead">
-          <h2>{title}</h2>
+          <h2 tabIndex={wide ? -1 : undefined}>{title}</h2>
           {onClose && (
             <button className="circle" aria-label="닫기" onClick={onClose}>
               <X />

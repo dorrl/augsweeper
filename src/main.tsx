@@ -20,14 +20,16 @@ import {
   Dices,
   ChevronDown,
 } from 'lucide-react'
-import { levels, keys, trees, curses, supplies } from './game/catalog'
+import { levels, keys, trees, curses, supplies, nodes, describe, type Card } from './game/catalog'
 import { Game } from './game/game'
 import { DifficultyArt, HeroArt, Emblem } from './ui/Art'
-import { Session, load, tone, type Settings } from './ui/session'
+import { Preview, useDemo } from './ui/Preview'
+import { Session, load, tone, type Settings, preferences, type Motion } from './ui/session'
 import { Modal } from './ui/Modal'
 import { GameScreen, showTime, SeedCopy } from './ui/GameScreen'
 import 'pretendard/dist/web/variable/pretendardvariable.css'
 import './style.css'
+import './rewards.css'
 
 type Panel = 'settings' | 'book' | 'help' | 'pause' | 'seed' | 'replace' | null
 function Header({
@@ -85,6 +87,8 @@ const tips = [
   '숫자 위에 마우스를 올리면 지뢰를 검사하는 범위가 표시돼요.',
   '다섯 번째 증강마다 해로운 효과가 나타나요. 신중하게 선택하세요.',
   '미니맵을 눌러 확대한 뒤, 원하는 위치를 누르면 바로 이동해요.',
+  '카드 위에 마우스를 올리거나 재생 버튼을 누르면 효과를 미리 볼 수 있어요.',
+  '금빛 초월 카드는 최종 강화가 등장할 때마다 5% 확률로 나타나요.',
   '숫자만큼 깃발을 세웠다면 숫자를 눌러 주변 칸을 한 번에 열 수 있어요.',
 ]
 function Start({
@@ -180,22 +184,68 @@ function Start({
   )
 }
 
-function Encyclopedia() {
+function Encyclopedia({ motion }: { motion: Motion }) {
   const [tab, select] = useState(0)
+  const demo = useDemo()
+  function example(c: Card, label: string) {
+    const [title, desc] = describe(c)
+    const key = c.id + label
+    return (
+      <article className={tab === 0 ? 'branch ' + label : 'entry'} key={key}>
+        {tab !== 0 && <Emblem id={c.id} />}
+        <div>
+          <b>
+            {tab === 0
+              ? (label === 'rare'
+                  ? '✦ 초월'
+                  : label === 'final'
+                    ? '최종'
+                    : label === 'base'
+                      ? '기본'
+                      : label) + ' · '
+              : ''}
+            {title}
+          </b>
+          <p>{desc}</p>
+        </div>
+        {demo.control(key, title)}
+        {demo.current === key && <Preview card={c} motion={motion} />}
+      </article>
+    )
+  }
   return (
-    <>
+    <section className="book">
       <div className="tabs">
-        {['이로운 증강 10', '해로운 증강 10', '보급 3'].map((s, i) => (
-          <button key={s} aria-pressed={tab === i} onClick={() => select(i)}>
+        {[
+          '이로운 증강 ' + keys(trees).length,
+          '해로운 증강 ' + keys(curses).length,
+          '보급 ' + keys(supplies).length,
+        ].map((s, i) => (
+          <button
+            key={s}
+            aria-pressed={tab === i}
+            onClick={() => {
+              demo.stop()
+              select(i)
+            }}
+          >
             {s}
           </button>
         ))}
       </div>
       {tab === 0 ? (
         <>
-          <p>하나를 펼쳐 강화 경로를 확인하세요. 초기 강화 A와 B에 따라 다음 카드가 달라집니다.</p>
+          <p>
+            강화 경로를 펼치고 재생 버튼으로 발동 예시를 확인하세요. 최종 강화는 5% 확률로 초월
+            카드가 됩니다.
+          </p>
           {keys(trees).map((id) => (
-            <details key={id}>
+            <details
+              key={id}
+              onToggle={(e) => {
+                if (!e.currentTarget.open && demo.current.startsWith(id)) demo.stop()
+              }}
+            >
               <summary>
                 <Emblem id={id} />
                 <div>
@@ -205,30 +255,18 @@ function Encyclopedia() {
                 <ChevronDown />
               </summary>
               <div className="branches">
-                {(['A', 'A1', 'A2', 'B', 'B1', 'B2', 'final'] as const).map((n) => (
-                  <article className={'branch ' + n} key={n}>
-                    <b>
-                      {n === 'final' ? '최종' : n} · {trees[id][n][0]}
-                    </b>
-                    <p>{trees[id][n][1]}</p>
-                  </article>
-                ))}
+                {nodes.map((node) => example({ kind: 'power', id, node }, node))}
+                {example({ kind: 'power', id, node: 'final', transcendent: true }, 'rare')}
               </div>
             </details>
           ))}
         </>
+      ) : tab === 1 ? (
+        keys(curses).map((id) => example({ kind: 'curse', id }, id))
       ) : (
-        Object.entries(tab === 1 ? curses : supplies).map(([id, [name, text]]) => (
-          <div key={id} className="entry">
-            <Emblem id={tab === 1 ? 'curse' : 'supply'} />
-            <div>
-              <b>{name}</b>
-              <p>{text}</p>
-            </div>
-          </div>
-        ))
+        keys(supplies).map((id) => example({ kind: 'supply', id }, id))
       )}
-    </>
+    </section>
   )
 }
 function Help() {
@@ -245,8 +283,16 @@ function Help() {
         3%마다 카드가 나와요. 다섯 번째마다 저주를 골라야 해요.
       </p>
       <p>
-        이로운 증강은 3개까지 보유하고 각각 3번 강화할 수 있어요. 충전된 능력은 슬롯을 누른 뒤
+        이로운 증강은 6개까지 보유하고 각각 3번 강화할 수 있어요. 충전된 능력은 슬롯을 누른 뒤
         보드에서 목표를 선택하세요. 능력에 표시되는 삽질 횟수는 직접 칸을 여는 행동을 세요.
+      </p>
+      <p>
+        신규는 새 슬롯을 채우고, 강화는 카드에 적힌 능력을 한 단계 높여요. 최종 강화 카드는 한
+        장마다 5% 확률로 금빛 초월 카드가 됩니다. 강화가 부족하면 보급이 나와요.
+      </p>
+      <p>
+        카드 위에 마우스를 올리거나 재생 버튼으로 미리 보세요. 초록색 체크 표식은 열어도 안전해요.
+        짙은 안개는 다음 삽질이나 안개 걷기로 해제합니다.
       </p>
       <h3>조작법</h3>
       {[
@@ -257,7 +303,7 @@ function Help() {
         ['확대 · 축소', '휠 또는 두 손가락'],
         ['전체 보기', 'F'],
         ['위치 이동', '미니맵 확대 후 위치 선택'],
-        ['능력 사용', '슬롯 클릭 또는 1 · 2 · 3'],
+        ['능력 사용', '슬롯 클릭 또는 1 ~ 6'],
         ['일시 정지 · 취소', 'Esc'],
       ].map(([a, b]) => (
         <div className="row" key={a}>
@@ -281,16 +327,11 @@ function App() {
   const [ready, setReady] = useState(false)
   const [error, setError] = useState(false)
   const [settings, change] = useState<Settings>(() => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
     try {
-      return (
-        JSON.parse(localStorage.getItem('augPrefs') || 'null') ?? {
-          sound: true,
-          motion: !matchMedia('(prefers-reduced-motion: reduce)').matches,
-          contrast: false,
-        }
-      )
+      return preferences(JSON.parse(localStorage.getItem('augPrefs') || '{}') ?? {}, reduce)
     } catch {
-      return { sound: false, motion: true, contrast: false }
+      return preferences({}, reduce)
     }
   })
   useEffect(() => {
@@ -311,7 +352,7 @@ function App() {
     } catch {
       setError(true)
     }
-    document.documentElement.classList.toggle('still', !settings.motion)
+    document.documentElement.dataset.motion = settings.motion
   }, [settings])
   const inGame = !!current && playing
   const close = () => open(null)
@@ -325,7 +366,10 @@ function App() {
     }
   }
   function home() {
-    if (inGame) void current?.save()
+    if (inGame && current) {
+      current.game.events = []
+      void current.save()
+    }
     route(false)
   }
   function start(l = level, s = seed) {
@@ -373,7 +417,7 @@ function App() {
       )}
       {panel === 'book' && (
         <Modal title="증강 도감" onClose={close}>
-          <Encyclopedia />
+          <Encyclopedia motion={settings.motion} />
         </Modal>
       )}
       {panel === 'settings' && (
@@ -381,7 +425,6 @@ function App() {
           {(
             [
               ['sound', '효과음', Volume2],
-              ['motion', '애니메이션', Waves],
               ['contrast', '색각 보조 · 고대비 숫자', Contrast],
             ] as const
           ).map(([k, label, Icon]) => (
@@ -398,6 +441,19 @@ function App() {
               </button>
             </div>
           ))}
+          <label className="setting row">
+            <Waves />
+            애니메이션
+            <select
+              aria-label="애니메이션"
+              value={settings.motion}
+              onChange={(e) => change({ ...settings, motion: e.target.value as Motion })}
+            >
+              <option value="full">전체</option>
+              <option value="reduced">간소화</option>
+              <option value="off">끄기</option>
+            </select>
+          </label>
         </Modal>
       )}
       {panel === 'seed' && (

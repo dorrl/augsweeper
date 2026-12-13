@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type CSSProperties } from 'react'
 import {
   HeartPulse,
   Pickaxe,
@@ -10,13 +10,47 @@ import {
   ShieldCheck,
   AudioLines,
   Compass,
-  Skull,
-  Box,
+  FlagTriangleRight,
+  Triangle,
+  Navigation,
+  FlipHorizontal,
+  Frame,
+  Droplets,
+  BatteryCharging,
+  Crosshair,
+  FlaskConical,
+  BookMarked,
+  ChessKnight,
+  Grid3x3,
+  Plus,
+  CopyPlus,
+  CircleHelp,
+  Weight,
+  BatteryLow,
+  Mountain,
+  CloudFog,
+  Shuffle,
+  X,
+  Scan,
+  Hexagon,
+  Cloudy,
+  LandPlot,
+  ZapOff,
+  TrendingDown,
+  LockKeyhole,
+  RadioTower,
+  Flame,
+  MapPinned,
+  ScanEye,
+  BadgeCheck,
+  BatteryFull,
+  Shield,
   type LucideIcon,
 } from 'lucide-react'
-import { type Power } from '../game/catalog'
+import { curses, supplies } from '../game/catalog'
+import { type Source } from '../game/effects'
 
-export const icons: Record<Power | 'curse' | 'supply', LucideIcon> = {
+export const icons: Record<Source, LucideIcon> = {
   life: HeartPulse,
   chain: Pickaxe,
   radar: Radar,
@@ -27,16 +61,62 @@ export const icons: Record<Power | 'curse' | 'supply', LucideIcon> = {
   glove: ShieldCheck,
   echo: AudioLines,
   pioneer: Compass,
-  curse: Skull,
-  supply: Box,
+  banner: FlagTriangleRight,
+  triangulate: Triangle,
+  compass: Navigation,
+  mirror: FlipHorizontal,
+  rim: Frame,
+  water: Droplets,
+  capacitor: BatteryCharging,
+  strike: Crosshair,
+  alchemy: FlaskConical,
+  archive: BookMarked,
+  knight: ChessKnight,
+  wide: Grid3x3,
+  cross: Plus,
+  breed: CopyPlus,
+  unknown: CircleHelp,
+  heavy: Weight,
+  drain: BatteryLow,
+  rock: Mountain,
+  fog: CloudFog,
+  shift: Shuffle,
+  diagonal: X,
+  ring: Scan,
+  hex: Hexagon,
+  veil: Cloudy,
+  sink: LandPlot,
+  surge: ZapOff,
+  weak: TrendingDown,
+  seal: LockKeyhole,
+  jam: RadioTower,
+  heat: Flame,
+  dig: MapPinned,
+  mark: ScanEye,
+  guard: Shield,
+  battery: BatteryFull,
+  safe: BadgeCheck,
 }
-export function Emblem({ id }: { id: keyof typeof icons }) {
+export function Emblem({ id }: { id: Source }) {
   const Icon = icons[id]
   return (
-    <span className={'emblem ' + id}>
+    <span
+      className={'emblem ' + id + (id in curses ? ' curse' : id in supplies ? ' supply' : '')}
+      style={{ '--ink': accent(id) } as CSSProperties}
+    >
       <Icon strokeWidth={1.65} />
     </span>
   )
+}
+
+export function accent(id: Source) {
+  if (id in curses) return '#ce482d'
+  if (id === 'mark') return '#be4633'
+  if (id === 'battery' || id === 'capacitor') return '#83610a'
+  if (['chain', 'life', 'water', 'safe', 'pioneer', 'compass', 'cave', 'dig'].includes(id))
+    return '#018570'
+  if (['echo', 'luck', 'mirror', 'archive', 'alchemy'].includes(id)) return '#764dc5'
+  return '#3163cd'
 }
 
 const stone = 'M-7 -27 Q0 -31 7 -27 L48 -5 Q56 0 48 5 L7 27 Q0 31 -7 27 L-48 5 Q-56 0 -48 -5Z'

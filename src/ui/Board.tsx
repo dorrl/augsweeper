@@ -18,6 +18,7 @@ import {
   Plus,
   X,
 } from 'lucide-react'
+import { BoardEffects, MapPings } from './BoardEffects'
 import { clamp } from '../game/board'
 import type { Active } from '../game/game'
 import { canvasContext, frame, paint, overlay, mapImage, type View } from './paint'
@@ -87,7 +88,7 @@ export function Board({ session, active, disabled, settings, play, onMap, mapOpe
     return () => observer.disconnect()
   }, [session])
   useEffect(() => {
-    if (!g.shifted.length || !settings.motion) {
+    if (!g.shifted.length || settings.motion === 'off') {
       setFlash(false)
       return
     }
@@ -292,6 +293,7 @@ export function Board({ session, active, disabled, settings, play, onMap, mapOpe
             }}
             onContextMenu={(e) => e.preventDefault()}
           />
+          <BoardEffects events={g.events} view={view} size={g.size} motion={settings.motion} />
         </div>
         <div className="tools">
           <button title="축소" aria-label="축소" onClick={() => zoom(1 / 1.25)}>
@@ -415,6 +417,7 @@ function Minimap({
           }}
         >
           <canvas ref={canvas} />
+          <MapPings key={g.revision} view={view} size={g.size} events={g.events} />
           <span style={box(view.left, view.top)} />
           {enlarged && point !== null && (
             <span
