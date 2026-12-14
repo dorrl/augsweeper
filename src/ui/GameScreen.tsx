@@ -103,7 +103,6 @@ export function GameScreen({
     return () => clearTimeout(id)
   }, [note, leaving])
   const frozen = paused || map || over || reward || !!leaving
-  const flagsLeft = g.mineCount - g.flagCount
   const reviewed = g.reviewedFlag
   const showReview = !over && !reward && (g.canReviewFlag || reviewed >= 0)
   const percent =
@@ -183,12 +182,9 @@ export function GameScreen({
       <section className="metrics">
         <div className="stats">
           <b>{levels[g.level].name}</b>
-          <span
-            className={flagsLeft < 0 ? 'excessFlags' : ''}
-            title={flagsLeft < 0 ? '지뢰 수보다 많은 깃발' : '남은 지뢰'}
-          >
+          <span title="남은 지뢰">
             <Flag />
-            {flagsLeft < 0 ? -flagsLeft + '개 초과' : flagsLeft}
+            {g.mineCount - g.flagCount}
           </span>
           <span>
             <Clock3 />
