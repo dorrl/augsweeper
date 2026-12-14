@@ -20,11 +20,14 @@ export function preferences(
 }
 export type Saved = {
   version: 1 | 2
+  runId?: string
   game: Game
   camera: Camera
   seconds: number
   remainderMs?: number
 }
+type ClockSnapshot = { runId: string; revision: number; remainingMs: number }
+const clockKey = 'augDigClock'
 let db: Promise<IDBDatabase> | undefined
 function getDB() {
   return (db ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -41,9 +44,16 @@ export async function load() {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
-  return restore(data)
+  let clock: ClockSnapshot | undefined
+  try {
+    const raw = sessionStorage.getItem(clockKey)
+    if (raw) clock = JSON.parse(raw)
+  } catch {
+    // A blocked or invalid tab store must not prevent loading the saved board.
+  }
+  return restore(data, clock)
 }
-export function restore(data?: Saved) {
+export function restore(data?: Saved, clock?: ClockSnapshot) {
   if (
     !data ||
     (data.version !== 1 && data.version !== 2) ||
@@ -63,7 +73,29 @@ export function restore(data?: Saved) {
     for (const card of g.hand) if (card.kind === 'power') card.transcendent = false
   }
   g.restoreScans()
-  return new Session(g, data.camera, data.seconds, data.remainderMs)
+  const runId = data.runId ?? 'legacy-' + level + '-' + seed
+  let remainder = data.remainderMs ?? 0
+  // Both clocks advance together between actions. Never apply an older reading,
+  // or carry time across a dig, a new game or a retry of the same seed.
+  if (
+    clock?.runId === runId &&
+    clock.revision === g.revision &&
+    !g.blocked &&
+    g.cursed('deadline') &&
+    Number.isFinite(clock.remainingMs) &&
+    clock.remainingMs > 0 &&
+    clock.remainingMs < g.digTimeMs
+  ) {
+    remainder += g.digTimeMs - clock.remainingMs
+    g.digTimeMs = clock.remainingMs
+  }
+  return new Session(
+    g,
+    data.camera,
+    data.seconds + Math.floor(remainder / 1000),
+    remainder % 1000,
+    runId,
+  )
 }
 export class Session {
   camera: Camera
@@ -77,6 +109,7 @@ export class Session {
     camera?: Camera,
     public seconds = 0,
     private remainderMs = 0,
+    private readonly runId = crypto.getRandomValues(new Uint32Array(4)).join('-'),
   ) {
     this.camera = camera ?? { x: game.size / 2, y: game.size / 2, zoom: 32 }
   }
@@ -94,6 +127,21 @@ export class Session {
   setClockRunning(running: boolean) {
     this.syncClock()
     this.clockFrom = running ? performance.now() : null
+  }
+  // WebKit can discard an IndexedDB transaction when the page closes. Keep just
+  // the latest timer reading synchronously in this tab, without copying the board.
+  private saveClock() {
+    if (this.game.blocked || !this.game.cursed('deadline')) return
+    const clock: ClockSnapshot = {
+      runId: this.runId,
+      revision: this.game.revision,
+      remainingMs: this.game.digTimeMs,
+    }
+    try {
+      sessionStorage.setItem(clockKey, JSON.stringify(clock))
+    } catch {
+      // IndexedDB remains the primary save if session storage is unavailable.
+    }
   }
   // Measure elapsed time, including delayed browser callbacks. Only persist the duration.
   syncClock() {
@@ -113,6 +161,7 @@ export class Session {
       this.notify()
       void this.save()
     } else if (seconds) {
+      this.saveClock()
       this.notify()
       if (this.seconds % 5 < seconds) this.queue()
     }
@@ -134,11 +183,13 @@ export class Session {
   }
   async save() {
     clearTimeout(this.delay)
+    this.saveClock()
     try {
       const db = await getDB()
       const tx = db.transaction('games', 'readwrite')
       const record: Saved = {
         version: 2,
+        runId: this.runId,
         game: Object.assign({}, this.game, { events: [], shifted: [], changed: [] }),
         camera: this.camera,
         seconds: this.seconds,

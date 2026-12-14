@@ -292,6 +292,25 @@ test('dig timer survives pauses and reloads, resets on digs and ends a run', asy
   await expect(bar).toHaveCount(0)
 })
 
+test('reload keeps both clocks even if the final IndexedDB write is lost', async ({ page: p }) => {
+  await p.clock.install()
+  await firstCurse(p, '9', [0, 0, 1, 1])
+  await p.getByTestId('reward').filter({ hasText: '시간 압박' }).click()
+  const bar = p.getByRole('progressbar', { name: '다음 삽질까지 남은 시간' })
+  await expect(bar).toHaveAttribute('aria-valuenow', '60')
+  // Keep the last successfully saved board, but drop subsequent writes in this document.
+  await p.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('Document is closing', 'AbortError')
+    }
+  })
+  await p.clock.fastForward(17_000)
+  await expect(bar).toHaveAttribute('aria-valuenow', /^(42|43)$/)
+  await p.reload()
+  await expect(bar).toHaveAttribute('aria-valuenow', /^(41|42|43)$/)
+  await expect(p.locator('.stats')).toContainText(/00:1[7-9]/)
+})
+
 test('downgrade card names the exact target and keeps its final lock on mobile', async ({
   page: p,
 }) => {
