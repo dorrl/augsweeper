@@ -677,10 +677,6 @@ body:has(.game) {
 .stats svg {
   width: 17px;
 }
-.excessFlags {
-  color: #ab4017;
-  font-weight: 650;
-}
 .flagReview {
   --accent: #a54118;
   color: var(--accent);

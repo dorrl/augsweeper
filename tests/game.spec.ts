@@ -280,7 +280,8 @@ test('endgame flag review navigates to each mistake and survives a reload', asyn
     sessionStorage.setItem('augRoute', 'playing')
   })
   await p.reload()
-  await expect(p.locator('.excessFlags')).toHaveText('2개 초과')
+  const counter = p.getByTitle('남은 지뢰')
+  await expect(counter).toHaveText('-2')
   await expect(p.locator('.stats')).toContainText('99.9%')
   await button(p, '깃발 모드 전환').click()
   await p.keyboard.press('f')
@@ -288,11 +289,12 @@ test('endgame flag review navigates to each mistake and survives a reload', asyn
   for (const left of [2, 1]) {
     await expect(p.locator('.flagReview')).toContainText('안전 칸 ' + left + '개 남음')
     await button(p, '깃발 점검').click()
+    await expect(counter).toHaveText(left === 2 ? '-1' : '0')
     await expect(cell).toBeInViewport()
     await expect(button(p, '깃발 모드 전환')).toHaveAttribute('aria-pressed', 'false')
     if (left === 2) {
-      await expect(p.locator('.excessFlags')).toHaveText('1개 초과')
       await p.reload()
+      await expect(counter).toHaveText('-1')
       await expect(button(p, '표식으로 이동')).toBeVisible()
       await p.setViewportSize({ width: 390, height: 844 })
       await button(p, '표식으로 이동').click()
