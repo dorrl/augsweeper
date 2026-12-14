@@ -27,6 +27,7 @@ import type { Session, Settings } from './session'
 type Point = { x: number; y: number }
 type Props = {
   session: Session
+  reviewFocus: { index: number } | null
   active: Active | null
   disabled: boolean
   settings: Settings
@@ -34,10 +35,20 @@ type Props = {
   onMap: (open: boolean) => void
   mapOpen: boolean
 }
-export function Board({ session, active, disabled, settings, play, onMap, mapOpen }: Props) {
+export function Board({
+  session,
+  reviewFocus,
+  active,
+  disabled,
+  settings,
+  play,
+  onMap,
+  mapOpen,
+}: Props) {
   const g = session.game,
     cam = session.camera,
-    rev = g.revision
+    rev = g.revision,
+    reviewed = g.reviewedFlag
   const base = useRef<HTMLCanvasElement>(null),
     layer = useRef<HTMLCanvasElement>(null)
   const [view, setView] = useState(() => frame(cam, g.size, 1, 1))
@@ -87,6 +98,13 @@ export function Board({ session, active, disabled, settings, play, onMap, mapOpe
     redraw()
     return () => observer.disconnect()
   }, [session])
+  useLayoutEffect(() => {
+    if (!reviewFocus) return
+    setFlag(false)
+    hover.current = -1
+    cam.zoom = Math.max(cam.zoom, 44)
+    center(reviewFocus.index)
+  }, [reviewFocus])
   useEffect(() => {
     if (!g.shifted.length || settings.motion === 'off') {
       setFlash(false)
@@ -293,6 +311,17 @@ export function Board({ session, active, disabled, settings, play, onMap, mapOpe
             }}
             onContextMenu={(e) => e.preventDefault()}
           />
+          {reviewed >= 0 && (
+            <i
+              aria-hidden
+              className="reviewMarker"
+              style={{
+                left: ((reviewed % g.size) + 0.5 - view.left) * view.zoom,
+                top: (Math.floor(reviewed / g.size) + 0.5 - view.top) * view.zoom,
+                width: Math.max(14, view.zoom),
+              }}
+            />
+          )}
           <BoardEffects events={g.events} view={view} size={g.size} motion={settings.motion} />
         </div>
         <div className="tools">
@@ -329,6 +358,7 @@ export function Board({ session, active, disabled, settings, play, onMap, mapOpe
         </div>
       </section>
       <Minimap
+        reviewed={reviewed}
         session={session}
         view={view}
         enlarged={mapOpen}
@@ -342,12 +372,14 @@ export function Board({ session, active, disabled, settings, play, onMap, mapOpe
   )
 }
 function Minimap({
+  reviewed,
   session,
   view,
   enlarged,
   toggle,
   move,
 }: {
+  reviewed: number
   session: Session
   view: View
   enlarged: boolean
@@ -419,6 +451,16 @@ function Minimap({
           <canvas ref={canvas} />
           <MapPings key={g.revision} view={view} size={g.size} events={g.events} />
           <span style={box(view.left, view.top)} />
+          {reviewed >= 0 && (
+            <i
+              aria-hidden
+              className="reviewMarker"
+              style={{
+                left: (((reviewed % g.size) + 0.5) * 100) / g.size + '%',
+                top: ((Math.floor(reviewed / g.size) + 0.5) * 100) / g.size + '%',
+              }}
+            />
+          )}
           {enlarged && point !== null && (
             <span
               className="preview"
