@@ -283,6 +283,42 @@ function model(card: Card, path: Node[]) {
   return { steps, start, n, mode, ink: special ? '#a45200' : accent(id), targets }
 }
 
+function previewPenalty(ctx: CanvasRenderingContext2D, clock: boolean, rank: number, t: number) {
+  ctx.save()
+  ctx.translate(ctx.canvas.width / 2, ctx.canvas.height / 2)
+  ctx.lineCap = 'round'
+  ctx.fillStyle = '#97311b'
+  ctx.font = 'bold 70px sans-serif'
+  if (clock) {
+    const left = 1 - clamp((t - 0.15) / 0.65, 0, 1)
+    ctx.lineWidth = 20
+    for (const [pct, color] of [
+      [1, '#fff'],
+      [left, '#ce482d'],
+    ] as const) {
+      ctx.strokeStyle = color
+      ctx.beginPath()
+      ctx.arc(0, 0, 123, -Math.PI / 2, Math.PI * (2 * pct - 0.5))
+      ctx.stroke()
+    }
+    ctx.fillText(Math.ceil(left * 60) + 's', 0, 3)
+  } else {
+    const fall = clamp((t - 0.3) * 3, 0, 1)
+    const level = rank - Number(fall >= 0.5)
+    ctx.fillText(rank + ' → ' + (rank - 1), 0, -42)
+    for (let k = 0; k < 3; k++) {
+      ctx.fillStyle = k < level ? '#097962' : '#fff'
+      ctx.beginPath()
+      ctx.roundRect(-151 + k * 104, 37, 94, 28, 14)
+      ctx.fill()
+    }
+    ctx.globalAlpha = fall
+    ctx.fillStyle = '#b33822'
+    ctx.fillText('×', 104, 37 + 18 * fall)
+  }
+  ctx.restore()
+}
+
 export function Preview({
   card,
   path = [],
@@ -332,7 +368,10 @@ export function Preview({
         ctx.arc(x(start), y(start), step * r, 0, 2 * Math.PI)
         ctx.stroke()
       }
-      if (t > 0.13) {
+      const penalty = card.id === 'deadline' || card.id === 'downgrade'
+      if (penalty) {
+        previewPenalty(ctx, card.id === 'deadline', path.length || 3, t)
+      } else if (t > 0.13) {
         ctx.globalAlpha = 0.75
         if (mode === 'line') {
           for (const j of targets.slice(0, Math.ceil(targets.length * active))) {
@@ -361,7 +400,7 @@ export function Preview({
         ctx.fillStyle = s.mark === '✹' ? '#a83922' : ink
         ctx.fillText(s.mark, x(s.index), y(s.index) + 1)
       }
-      if (mode !== 'shield') {
+      if (!penalty && mode !== 'shield') {
         ctx.lineWidth = 4
         ctx.strokeStyle = ink
         ctx.strokeRect(x(start) - step * 0.44, y(start) - step * 0.44, step * 0.88, step * 0.88)

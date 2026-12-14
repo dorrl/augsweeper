@@ -945,6 +945,67 @@ body:has(.game) {
   text-align: center;
   margin-top: 12px;
 }
+.digTimer {
+  --ink: #994215;
+  --fill: #df721f;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #fff3e5;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 620;
+  margin-top: 7px;
+}
+.digTimer svg {
+  width: 18px;
+  height: 18px;
+}
+.digTimer > div {
+  height: 10px;
+  border-radius: 10px;
+  background: #69300219;
+  flex: 1;
+  overflow: hidden;
+}
+.digTimer i {
+  display: block;
+  height: 100%;
+  background: var(--fill);
+  transform-origin: left;
+  transition: transform 0.2s linear;
+}
+.digTimer strong {
+  font-size: 17px;
+  letter-spacing: 0;
+}
+.digTimer.urgent {
+  --ink: #aa241b;
+  --fill: #d33122;
+  background: #ffe5e1;
+}
+.digTimer.urgent svg {
+  animation: timeWarning 1s ease-in-out infinite;
+}
+@keyframes timeWarning {
+  50% {
+    transform: scale(1.18);
+  }
+}
+@media (max-width: 700px), (max-height: 580px) {
+  .digTimer {
+    margin-top: 4px;
+    font-size: 12px;
+    padding: 5px 9px;
+    gap: 6px;
+  }
+  .digTimer strong {
+    font-size: 15px;
+  }
+}
 .notice {
   text-align: center;
   display: flex;

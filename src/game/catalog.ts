@@ -259,9 +259,15 @@ export const transcendent: Record<Power, [string, string]> = {
 }
 
 export const curses = {
-  diagonal: ['대각선 감지', '숫자가 네 대각선 방향으로 2칸씩, 총 8칸을 셉니다.'],
+  deadline: [
+    '시간 압박',
+    '60초 안에 다음 삽질을 하지 않으면 즉시 패배합니다. 직접 파면 60초로 초기화됩니다.',
+  ],
   ring: ['도넛 감지', '숫자가 5×5 영역의 바깥 테두리 16칸만 셉니다.'],
-  hex: ['육각 감지', '행마다 어긋나는 육각형 이웃 6칸을 셉니다.'],
+  downgrade: [
+    '강화 손실',
+    '강화한 증강 하나가 한 단계 내려갑니다. 이번 판에서 해당 증강은 고급까지만 강화할 수 있습니다.',
+  ],
   veil: [
     '짙은 안개',
     '새 숫자는 다음 직접 삽질 성공까지 가려집니다. 안개 걷기로 기다릴 수 있습니다.',
@@ -305,7 +311,7 @@ export type Curse = keyof typeof curses
 export type Supply = keyof typeof supplies
 export type Card =
   | { kind: 'power'; id: Power; node: Node; transcendent?: boolean }
-  | { kind: 'curse'; id: Curse }
+  | { kind: 'curse'; id: Curse; target?: Power }
   | { kind: 'supply'; id: Supply }
 export type Build = {
   id: Power
@@ -313,16 +319,17 @@ export type Build = {
   ticks: number
   charges: number
   transcendent: boolean
+  finalLocked?: boolean
 }
 export const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T)[]
-export function next(path: Node[]): Node[] {
+export function next(path: Node[], finalLocked = false): Node[] {
   switch (path.length) {
     case 0:
       return ['A', 'B']
     case 1:
       return path[0] === 'A' ? ['A1', 'A2'] : ['B1', 'B2']
     case 2:
-      return ['final']
+      return finalLocked ? [] : ['final']
     default:
       return []
   }
