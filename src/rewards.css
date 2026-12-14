@@ -385,6 +385,33 @@
   font-size: 16px;
   margin: 16px 0 4px;
 }
+.lockNote,
+.downgradeTarget {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #a43b22;
+  border-radius: 6px;
+  padding: 4px 7px;
+  background: #ffede6;
+  word-break: keep-all;
+}
+.powerDetails .lockNote {
+  margin-top: 12px;
+}
+.lockNote svg,
+.downgradeTarget svg {
+  width: 14px;
+  height: 14px;
+}
+.rank .finalLock,
+.owned button > .finalLock {
+  color: #ae4227;
+  fill: none;
+  stroke-width: 2.5;
+}
 .owned button:hover,
 .slotPreview:hover {
   background: #e8edf3;

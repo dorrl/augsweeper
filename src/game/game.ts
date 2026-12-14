@@ -29,6 +29,7 @@ type Result = 'playing' | 'lost' | 'won'
 
 export const flagReviewLimit = 10
 export const reviewedMark = 3
+export const digLimitMs = 60_000
 
 export class Game {
   readonly size: number
@@ -61,6 +62,7 @@ export class Game {
   revealed = 0
   claimed = 0
   digs = 0
+  digTimeMs = digLimitMs
   flagCount = 0
   last = -1
   first = -1
@@ -156,7 +158,7 @@ export class Game {
     )
   }
   get lives() {
-    return this.has('life') ? (this.rare('life') ? 3 : 1) - this.revivals : 0
+    return this.has('life') ? Math.max(0, (this.rare('life') ? 3 : 1) - this.revivals) : 0
   }
   cursed(c: Curse) {
     return this.penalties.includes(c)
@@ -226,6 +228,23 @@ export class Game {
       for (const j of adj[i]) n += this.mines[j]
       if (n !== this.numbers[i] && this.open[i]) this.shifted.push(i)
       this.numbers[i] = n
+    }
+  }
+  // Older saves may have a retired scan active or still offered in a three-card hand.
+  restoreScans() {
+    if (this.pattern !== 'standard' && !patterns.some((p) => p === this.pattern)) {
+      this.penalties = this.penalties.filter((id) => id !== this.pattern)
+      this.pattern = 'standard'
+      this.recount()
+      this.shifted = []
+      this.message = '기존 감지 카드가 삭제되어 기본 감지로 돌아왔어요.'
+    }
+    for (const card of this.hand) {
+      if (card.kind !== 'curse' || Object.hasOwn(curses, card.id)) continue
+      const replacement = patterns.find(
+        (id) => !this.cursed(id) && !this.hand.some((c) => c.id === id),
+      )
+      if (replacement) card.id = replacement
     }
   }
   private mark(i: number, value: number) {
@@ -362,6 +381,19 @@ export class Game {
       )(true)
     if (this.status === 'playing' && this.pending) this.offer()
   }
+  get timedOut() {
+    return this.status === 'lost' && this.digTimeMs === 0
+  }
+  elapse(ms: number) {
+    if (this.blocked || !this.cursed('deadline')) return false
+    this.digTimeMs = Math.max(0, this.digTimeMs - Math.max(0, ms))
+    if (this.digTimeMs > 0) return false
+    this.start()
+    this.status = 'lost'
+    this.message = '시간 압박 · 60초 안에 삽질하지 못했어요.'
+    this.finish()
+    return true
+  }
   flag(i: number) {
     if (
       this.blocked ||
@@ -473,6 +505,8 @@ export class Game {
     const targets = chord ? adj.filter((j) => !this.flags[j] && !this.open[j]) : [i]
     if (!targets.length) return
     this.start()
+    // A valid dig includes cracking rock or hitting a protected mine, even without a reveal.
+    this.digTimeMs = digLimitMs
     if (this.first < 0) this.generate(i)
     const local = neighbors(this.size, 'standard')[i]
     const cover = (local.filter((j) => !this.open[j]).length / local.length) * 8
@@ -971,12 +1005,36 @@ export class Game {
       this.find((j) => this.mineDestination(j)).length,
     )
   }
-  private penalize(id: Curse) {
+  private downgradeTargets() {
+    return this.powers.filter((b) => b.path.length && !b.finalLocked)
+  }
+  private downgrade(b: Build) {
+    const removed = b.path.pop()
+    b.finalLocked = true
+    b.transcendent = false
+    b.charges = Math.min(b.charges, this.capacity(b.id))
+    if (b.id === 'glove' && removed === 'final') b.ticks = 0
+    if (b.id === 'strike') this.extraStrikes = 0
+    if (b.id === 'glove' && removed === 'B2') this.gloveShield = 0
+    if (b.id === 'life') {
+      if (removed === 'B') this.lifeShield = 0
+      if (removed === 'B1') this.lifeShield = Math.max(0, this.lifeShield - 15)
+    }
+    this.message = trees[b.id].base[0] + ' 한 단계 하락 · 최종 강화 불가'
+  }
+  private penalize(id: Curse, target?: Power) {
     this.penalties.push(id)
     switch (id) {
-      case 'diagonal':
+      case 'deadline':
+        this.digTimeMs = digLimitMs
+        break
+      case 'downgrade': {
+        const candidates = this.downgradeTargets()
+        const build = candidates.find((b) => b.id === target) ?? this.take(candidates, 1)[0]
+        if (build) this.downgrade(build)
+        break
+      }
       case 'ring':
-      case 'hex':
       case 'cross':
       case 'wide':
       case 'knight':
@@ -1014,6 +1072,8 @@ export class Game {
     if (this.cursed(id)) return false
     if (patterns.some((p) => p === id)) return this.pattern === 'standard'
     switch (id) {
+      case 'downgrade':
+        return this.downgradeTargets().length > 0
       case 'breed':
         return this.breedLimit() > 0
       case 'unknown':
@@ -1049,11 +1109,16 @@ export class Game {
             3 - draw.length,
           ),
         )
-      this.hand = draw.map((id) => ({ kind: 'curse', id }))
+      // Roll the target once so the card, reload and actual penalty always agree.
+      this.hand = draw.map((id) =>
+        id === 'downgrade'
+          ? { kind: 'curse', id, target: this.take(this.downgradeTargets(), 1)[0].id }
+          : { kind: 'curse', id },
+      )
       return
     }
     const upgrades: Card[] = this.powers.flatMap((b) =>
-      next(b.path).map((node) => ({ kind: 'power' as const, id: b.id, node })),
+      next(b.path, b.finalLocked).map((node) => ({ kind: 'power' as const, id: b.id, node })),
     )
     const fresh: Card[] =
       this.powers.length >= slots
@@ -1094,6 +1159,7 @@ export class Game {
   }
   choose(card: Card) {
     if (!this.hand.includes(card) || this.status !== 'playing') return
+    if (card.kind === 'power' && card.node === 'final' && this.power(card.id)?.finalLocked) return
     this.start()
     this.hand = []
     this.claimed++
@@ -1110,7 +1176,7 @@ export class Game {
       this.last,
       card.id,
     )
-    if (card.kind === 'curse') this.penalize(card.id)
+    if (card.kind === 'curse') this.penalize(card.id, card.target)
     if (card.kind === 'supply') {
       if (id === 'safe') this.markSafe(this.last, 5)
       if (id === 'battery') {

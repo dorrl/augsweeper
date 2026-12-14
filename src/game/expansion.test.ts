@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { Game } from './game'
 import {
   type Card,
@@ -13,9 +13,9 @@ import {
   transcendent,
   describe as details,
 } from './catalog'
-import { neighbors } from './board'
+import { neighbors, patterns } from './board'
 import { rollFinal } from './effects'
-import { restore, preferences } from '../ui/session'
+import { restore, preferences, Session } from '../ui/session'
 
 // Keep the board dense with numbered cells so direct effects can be counted exactly.
 function controlled() {
@@ -225,10 +225,16 @@ describe('activation events and balance', () => {
 })
 
 describe('new curses', () => {
+  it('keeps exactly four scan curses', () => {
+    expect([...patterns].sort()).toEqual(['cross', 'knight', 'ring', 'wide'])
+    expect(curses).not.toHaveProperty('hex')
+    expect(curses).not.toHaveProperty('diagonal')
+  })
   for (const [pattern, n] of [
-    ['diagonal', 8],
+    ['wide', 24],
+    ['knight', 8],
     ['ring', 16],
-    ['hex', 6],
+    ['cross', 8],
   ] as const) {
     it('uses symmetric ' + pattern + ' adjacency even at edges', () => {
       const board = neighbors(50, pattern)
@@ -300,8 +306,172 @@ describe('new curses', () => {
     expect(g.ready('radar')).toBe(true)
   })
 })
+describe('dig deadline', () => {
+  it('only resets on a valid direct dig, including a rock, chord or defended mine', () => {
+    const g = controlled()
+    g.elapse(90_000)
+    expect(g.status).toBe('playing')
+    equip(g, 'strike').charges = 1
+    pick(g, { kind: 'curse', id: 'deadline' })
+    g.elapse(59_999)
+    g.flag(0)
+    g.dig(0)
+    g.dig(-1)
+    g.use('strike', 1000)
+    expect(g.digTimeMs).toBe(1)
+    g.rocks[1] = 1
+    g.dig(1)
+    expect(g.digTimeMs).toBe(60_000)
+    g.dig(1)
+    g.elapse(5000)
+    g.dig(1)
+    expect(g.digTimeMs).toBe(60_000)
+    g.elapse(4000)
+    g.dig(1)
+    expect(g.digTimeMs).toBe(56_000)
+    g.guards = 1
+    g.mines[8] = 1
+    g.dig(8)
+    expect(g.guards).toBe(0)
+    expect(g.digTimeMs).toBe(60_000)
+  })
+  it('suspends for choices and loses at exactly 60 seconds without consuming protection', () => {
+    const g = controlled()
+    equip(g, 'life', path, true)
+    g.guards = 1
+    pick(g, { kind: 'curse', id: 'deadline' })
+    g.elapse(59_999)
+    g.hand = [{ kind: 'supply', id: 'guard' }]
+    g.elapse(75_000)
+    g.choose(g.hand[0])
+    expect(g.status).toBe('playing')
+    expect(g.elapse(1)).toBe(true)
+    expect(g).toMatchObject({ timedOut: true, status: 'lost', hit: -1, guards: 2, lives: 3 })
+    expect(g.events.map((e) => e.type)).toEqual(['lose'])
+    g.dig(1)
+    expect(g.digs).toBe(0)
+    expect(g.elapse(1)).toBe(false)
+  })
+  it('preserves partial seconds on pause and rejects a dig after a delayed timer callback', () => {
+    const g = controlled()
+    pick(g, { kind: 'curse', id: 'deadline' })
+    const session = new Session(g)
+    const save = vi.spyOn(session, 'save').mockResolvedValue()
+    vi.spyOn(session, 'queue').mockImplementation(() => {})
+    const time = vi.spyOn(performance, 'now').mockReturnValue(100)
+    try {
+      session.setClockRunning(true)
+      time.mockReturnValue(5100.5)
+      session.setClockRunning(false)
+      time.mockReturnValue(105100.5)
+      session.setClockRunning(true)
+      expect(g.digTimeMs).toBe(54_999.5)
+      time.mockReturnValue(160101)
+      expect(session.act(() => g.dig(0))).toBe(false)
+      expect(g.timedOut).toBe(true)
+      expect(g.digs).toBe(0)
+      expect(session.seconds).toBe(60)
+      expect(save).toHaveBeenCalledOnce()
+    } finally {
+      time.mockRestore()
+    }
+  })
+})
+
+describe('downgrade', () => {
+  it('only offers a real target, saved along with the card, and locks just that power', () => {
+    const g = new Game(2, '4')
+    g.dig(5050)
+    for (const index of [0, 1, 1, 0]) g.choose(g.hand[index])
+    const card = g.hand.find((c) => c.id === 'downgrade')!
+    expect(card).toMatchObject({ target: 'life' })
+    const copy = restore(
+      structuredClone({
+        game: g,
+        camera: { x: 50, y: 50, zoom: 32 },
+        version: 2 as const,
+        seconds: 0,
+      }),
+    )!.game
+    expect(copy.hand).toEqual(g.hand)
+    expect(copy.rng).toBe(g.rng)
+    copy.choose(copy.hand[g.hand.indexOf(card)])
+    expect(g.power('life')?.path).toEqual(['B', 'B2'])
+    expect(copy.power('life')).toMatchObject({ finalLocked: true, path: ['B'] })
+    expect(copy.power('pioneer')).toEqual(g.power('pioneer'))
+    expect(copy.powers.filter((b) => b.finalLocked)).toHaveLength(1)
+    expect(copy.rng).toBe(g.rng)
+  })
+  it('never offers a downgrade when all owned powers are at base level', () => {
+    for (let i = 0; i < 50; i++) {
+      const g = controlled()
+      equip(g, 'chain')
+      g.rng = i * 2543 + 1
+      g.claimed = 4
+      g.revealed = 99
+      g.dig(12)
+      expect(g.hand).toHaveLength(3)
+      expect(g.hand.some((c) => c.id === 'downgrade')).toBe(false)
+    }
+  })
+  it('allows rebuilding to advanced but blocks both kinds of final and fills the hand', () => {
+    const g = controlled()
+    const b = equip(g, 'radar', ['A', 'A2'])
+    b.charges = 3
+    pick(g, { kind: 'curse', id: 'downgrade' })
+    expect(b).toMatchObject({ path: ['A'], charges: 1, finalLocked: true })
+    expect(next(b.path, b.finalLocked)).toEqual(['A1', 'A2'])
+    pick(g, { kind: 'power', id: 'radar', node: 'A1' })
+    expect(b.path).toEqual(['A', 'A1'])
+    expect(next(b.path, b.finalLocked)).toEqual([])
+    for (const transcendent of [false, true]) {
+      pick(g, { kind: 'power', id: 'radar', node: 'final', transcendent })
+      expect(g.rare('radar')).toBe(false)
+      expect(g.has('radar', 'final')).toBe(false)
+    }
+    for (const id of ['life', 'strike', 'cave', 'survey', 'echo'] as const) equip(g, id, path)
+    g.claimed = 5
+    g.revealed = 174
+    g.dig(20)
+    expect(g.hand.map((c) => c.kind)).toEqual(['supply', 'supply', 'supply'])
+  })
+  it('removes transcendent effects, extra strikes, excess lives and guaranteed charges', () => {
+    for (const id of ['strike', 'life', 'glove'] as const) {
+      const g = controlled()
+      const b = equip(g, id, path, true)
+      if (id === 'strike') g.extraStrikes = 4
+      if (id === 'life') g.revivals = 2
+      if (id === 'glove') b.charges = 4
+      pick(g, { kind: 'curse', id: 'downgrade' })
+      expect(b).toMatchObject({
+        path: ['A', 'A1'],
+        charges: 0,
+        transcendent: false,
+        finalLocked: true,
+      })
+      expect(g.extraStrikes).toBe(0)
+      expect(g.lives).toBe(0)
+    }
+  })
+})
 describe('save upgrades', () => {
   const camera = { x: 20, y: 20, zoom: 32 }
+  it('restores retired scan rules and replaces retired choices without changing other cards', () => {
+    const g = new Game(2, '0')
+    g.dig(5050)
+    const legacy = Object.assign(structuredClone(g), {
+      pattern: 'hex',
+      penalties: ['hex', 'rock'],
+      hand: ['diagonal', 'hex', 'knight'].map((id) => ({ kind: 'curse', id })),
+    })
+    legacy.numbers.fill(9)
+    const restored = restore({ game: legacy, version: 2, camera, seconds: 100 })!.game
+    expect(restored.pattern).toBe('standard')
+    expect(restored.numbers).toEqual(g.numbers)
+    expect(restored.penalties).toEqual(['rock'])
+    expect(restored.hand.map((c) => c.id)).toEqual(['wide', 'cross', 'knight'])
+    expect(restored.rng).toBe(g.rng)
+  })
   it('migrates old games without rolling existing cards or refilling spent lives', () => {
     const g = controlled()
     equip(g, 'life', ['A', 'A2'])

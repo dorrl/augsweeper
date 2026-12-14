@@ -1,5 +1,14 @@
 import { useState, type CSSProperties } from 'react'
-import { Plus, Zap, LockKeyhole, ArrowRight, ChevronDown, Check, Play } from 'lucide-react'
+import {
+  Plus,
+  Zap,
+  LockKeyhole,
+  ArrowRight,
+  ChevronDown,
+  Check,
+  Play,
+  ChevronsDown,
+} from 'lucide-react'
 import {
   trees,
   curses,
@@ -18,7 +27,15 @@ import { Preview, useDemo } from './Preview'
 import type { Motion } from './session'
 import { Modal } from './Modal'
 
-function PowerDetails({
+function LockNote() {
+  return (
+    <span className="lockNote">
+      <LockKeyhole aria-hidden /> 최종 강화 불가
+    </span>
+  )
+}
+
+export function PowerDetails({
   build,
   motion,
   close,
@@ -33,6 +50,7 @@ function PowerDetails({
     <Modal title={trees[id].base[0]} onClose={close}>
       <div className={'powerDetails' + (transcendent ? ' ascended' : '')}>
         <Preview card={card} path={path} motion={motion} />
+        {build.finalLocked && <LockNote />}
         {nodes
           .filter((n) => n === 'base' || path.includes(n))
           .map((n) => {
@@ -99,6 +117,7 @@ export function Hand({
               }}
             >
               <Emblem id={b.id} />
+              {b.finalLocked && <LockKeyhole aria-label="최종 강화 불가" className="finalLock" />}
               {trees[b.id].base[0]} ·{' '}
               {b.transcendent
                 ? '초월'
@@ -138,6 +157,10 @@ export function Hand({
           }[rarity]
           const [title, desc] = describe(c)
           const build = c.kind === 'power' ? g.powers.find((b) => b.id === c.id) : undefined
+          const target =
+            c.kind === 'curse' && c.id === 'downgrade'
+              ? g.powers.find((b) => b.id === c.target)
+              : undefined
           const rank = build?.path.length ?? 0
           const action = {
             new: '획득하기',
@@ -163,7 +186,9 @@ export function Hand({
               <button className="chooseCard" data-testid="reward" onClick={() => select(c)}>
                 <span className="rewardArt">
                   <Emblem id={c.id} />
-                  {preview && <Preview motion={motion} card={c} path={build?.path} />}
+                  {preview && (
+                    <Preview motion={motion} card={c} path={build?.path ?? target?.path} />
+                  )}
                   {picked === c && (
                     <span className="pickCheck" aria-hidden>
                       <Check />
@@ -186,6 +211,19 @@ export function Hand({
                   </span>
                   <strong>{title}</strong>
                   <span className="rewardDesc">{desc}</span>
+                  {target && (
+                    <span className="downgradeTarget">
+                      <ChevronsDown aria-hidden />
+                      {trees[target.id].base[0]} ·{' '}
+                      {target.transcendent
+                        ? '초월'
+                        : target.path.length === 3
+                          ? '최종'
+                          : target.path.length + '강'}{' '}
+                      → {target.path.length === 1 ? '기본' : target.path.length - 1 + '강'}
+                    </span>
+                  )}
+                  {build?.finalLocked && <LockNote />}
                   {c.kind === 'power' && c.transcendent && (
                     <span className="comparison">일반 최종 · {trees[c.id].final[1]}</span>
                   )}
@@ -217,14 +255,13 @@ export function Inventory({
   game: g,
   activate,
   active,
-  motion,
+  setDetails,
 }: {
   game: Game
   activate: (p: Power) => void
   active: Active | null
-  motion: Motion
+  setDetails: (build: Build) => void
 }) {
-  const [details, setDetails] = useState<Build | null>(null)
   const [collapsed, collapse] = useState(false)
   return (
     <aside className={'inventory' + (collapsed ? ' collapsed' : '')}>
@@ -269,7 +306,7 @@ export function Inventory({
                   locked ? 'locked' : '',
                 ].join(' ')}
                 onClick={() => (ready ? activate(id) : setDetails(b))}
-                title={trees[id].base[1]}
+                title={trees[id].base[1] + (b.finalLocked ? ' · 강화 손실로 최종 강화 불가' : '')}
               >
                 <span className="slotKey">{i + 1}</span>
                 <span
@@ -281,9 +318,13 @@ export function Inventory({
                 </span>
                 <b>{trees[id].base[0]}</b>
                 <span className="rank">
-                  {[1, 2, 3].map((n) => (
-                    <i key={n} className={path.length >= n ? 'filled' : ''} />
-                  ))}
+                  {[1, 2, 3].map((n) =>
+                    n === 3 && b.finalLocked ? (
+                      <LockKeyhole key={n} className="finalLock" aria-label="최종 강화 불가" />
+                    ) : (
+                      <i key={n} className={path.length >= n ? 'filled' : ''} />
+                    ),
+                  )}
                   <small>
                     {locked ? (
                       <>
@@ -344,7 +385,6 @@ export function Inventory({
           ))}
         </div>
       )}
-      {details && <PowerDetails build={details} motion={motion} close={() => setDetails(null)} />}
     </aside>
   )
 }

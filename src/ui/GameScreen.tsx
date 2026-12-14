@@ -1,9 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import {
   Flag,
   ScanSearch,
   Crosshair,
   Clock3,
+  Timer,
   Copy,
   Check,
   RotateCcw,
@@ -13,16 +14,49 @@ import {
   CircleCheck,
   X,
 } from 'lucide-react'
-import { levels, trees, type Power, type Card, slots } from '../game/catalog'
+import { levels, trees, type Power, type Card, type Build, slots } from '../game/catalog'
 import { threshold } from '../game/board'
-import { flagReviewLimit, type Game, type Active } from '../game/game'
-import { Hand, Inventory, Notices, type HandView } from './Rewards'
+import { digLimitMs, flagReviewLimit, type Game, type Active } from '../game/game'
+import { Hand, Inventory, Notices, PowerDetails, type HandView } from './Rewards'
 import { Session, tone, type Settings } from './session'
 import { Board } from './Board'
 import { Modal } from './Modal'
 
 export function showTime(n: number) {
   return [Math.floor(n / 60), n % 60].map((x) => String(x).padStart(2, '0')).join(':')
+}
+function DigTimer({ session, paused }: { session: Session; paused: boolean }) {
+  const g = session.game
+  const [left, setLeft] = useState(g.digTimeMs)
+  useLayoutEffect(() => {
+    if (paused) return
+    let timer: number
+    function refresh() {
+      session.syncClock()
+      setLeft(g.digTimeMs)
+      if (!g.blocked) timer = window.setTimeout(refresh, Math.min(200, Math.ceil(g.digTimeMs)))
+    }
+    refresh()
+    return () => clearTimeout(timer)
+  }, [session, paused])
+  const seconds = Math.ceil(left / 1000)
+  return (
+    <div className={'digTimer' + (seconds <= 10 ? ' urgent' : '')}>
+      <Timer aria-hidden />
+      <span>{paused ? '일시 정지' : '다음 삽질까지'}</span>
+      <div
+        role="progressbar"
+        aria-label="다음 삽질까지 남은 시간"
+        aria-valuemin={0}
+        aria-valuemax={digLimitMs / 1000}
+        aria-valuenow={seconds}
+        aria-valuetext={seconds + '초'}
+      >
+        <i style={{ transform: 'scaleX(' + left / digLimitMs + ')' }} />
+      </div>
+      <strong>{showTime(seconds)}</strong>
+    </div>
+  )
 }
 export function SeedCopy({ game }: { game: Game }) {
   const [copied, set] = useState(false)
@@ -67,15 +101,16 @@ export function GameScreen({
     g.extraStrikes && g.ready('strike') ? 'strike' : null,
   )
   const [map, setMap] = useState(false)
+  const [details, setDetails] = useState<Build | null>(null)
   const [reviewFocus, setReviewFocus] = useState<{ index: number } | null>(null)
   const [result, setResult] = useState(true)
-  const [time, setTime] = useState(session.seconds)
+  const time = session.seconds
   const over = g.status !== 'playing'
   const reward = g.hand.length > 0
   const [leaving, setLeaving] = useState<{ card: Card; view: HandView } | null>(null)
   const [settled, setSettled] = useState(g.revision)
   const [note, setNote] = useState(-1)
-  const showing = settled === g.revision || settings.motion !== 'full'
+  const showing = g.timedOut || settled === g.revision || settings.motion !== 'full'
   useEffect(() => {
     if (!leaving) return
     // Fallback for browsers that cancel the CSS animation.
@@ -102,7 +137,10 @@ export function GameScreen({
     const id = setTimeout(() => setNote(-1), 1550)
     return () => clearTimeout(id)
   }, [note, leaving])
-  const frozen = paused || map || over || reward || !!leaving
+  const frozen = paused || map || over || reward || !!leaving || !!details
+  useEffect(() => {
+    if (g.timedOut && settings.sound) tone(115)
+  }, [g.timedOut])
   const reviewed = g.reviewedFlag
   const showReview = !over && !reward && (g.canReviewFlag || reviewed >= 0)
   const percent =
@@ -148,13 +186,17 @@ export function GameScreen({
       setActive(g.extraStrikes && g.ready('strike') ? 'strike' : null)
     }
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (frozen || g.first < 0) return
-    const id = window.setInterval(() => {
-      setTime(++session.seconds)
-      if (session.seconds % 5 === 0) session.queue()
-    }, 1000)
-    return () => window.clearInterval(id)
+    session.setClockRunning(true)
+    // The visible deadline already samples the same play clock at a higher frequency.
+    const id = g.cursed('deadline')
+      ? undefined
+      : window.setInterval(() => session.syncClock(), 1000)
+    return () => {
+      window.clearInterval(id)
+      session.setClockRunning(false)
+    }
   }, [frozen, session, g.first])
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -169,12 +211,17 @@ export function GameScreen({
         if (b) activate(b.id)
       }
     }
-    const save = () => void session.save()
+    const save = () => {
+      session.syncClock()
+      void session.save()
+    }
     window.addEventListener('keydown', key)
     window.addEventListener('pagehide', save)
+    document.addEventListener('visibilitychange', save)
     return () => {
       window.removeEventListener('keydown', key)
       window.removeEventListener('pagehide', save)
+      document.removeEventListener('visibilitychange', save)
     }
   })
   return (
@@ -239,13 +286,17 @@ export function GameScreen({
           reviewFocus={reviewFocus}
           mapOpen={map}
           onMap={setMap}
-          disabled={paused || !!leaving || reward || (over && result)}
+          disabled={paused || !!details || !!leaving || reward || (over && result)}
           active={active}
           settings={leaving ? { ...settings, motion: 'off' } : settings}
           play={play}
         />
-        <Inventory game={g} activate={activate} active={active} motion={settings.motion} />
+        <Inventory game={g} activate={activate} active={active} setDetails={setDetails} />
       </div>
+      {details && (
+        <PowerDetails build={details} motion={settings.motion} close={() => setDetails(null)} />
+      )}
+      {g.cursed('deadline') && !over && <DigTimer session={session} paused={frozen} />}
       <div className="notice" key={g.revision} role="status">
         {!!g.veiled.length && !frozen && (
           <button className="wait" onClick={() => play(() => g.wait())}>
@@ -287,9 +338,16 @@ export function GameScreen({
       )}
       {over && result && showing && !paused && (
         <Modal
-          title={g.status === 'won' ? '모든 땅을 밝혔어요!' : '지뢰를 밟았어요'}
+          title={
+            g.status === 'won'
+              ? '모든 땅을 밝혔어요!'
+              : g.timedOut
+                ? '삽질 시간이 끝났어요'
+                : '지뢰를 밟았어요'
+          }
           onClose={() => setResult(false)}
         >
+          {g.timedOut && <p>{g.message}</p>}
           <p>
             {levels[g.level].name} · {showTime(time)} · 안전 칸 {g.revealed.toLocaleString()}개 공개
           </p>

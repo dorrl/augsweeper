@@ -1,4 +1,4 @@
-export const patterns = ['knight', 'wide', 'cross', 'diagonal', 'ring', 'hex'] as const
+export const patterns = ['knight', 'wide', 'cross', 'ring'] as const
 export type Pattern = 'standard' | (typeof patterns)[number]
 export const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 export const threshold = (order: number, total: number) =>
@@ -21,15 +21,12 @@ export function neighbors(size: number, pattern: Pattern) {
         if (pattern === 'standard' && Math.max(Math.abs(x), Math.abs(y)) > 1) continue
         if (pattern === 'cross' && x * y !== 0) continue
         if (pattern === 'knight' && Math.abs(x * y) !== 2) continue
-        if (pattern === 'diagonal' && Math.abs(x) !== Math.abs(y)) continue
         if (pattern === 'ring' && Math.max(Math.abs(x), Math.abs(y)) !== 2) continue
-        if (pattern === 'hex' && Math.max(Math.abs(x), Math.abs(y)) > 1) continue
         offsets.push([x, y])
       }
     result = Array.from({ length: size * size }, (_, i) => {
       const out: number[] = []
       for (const [x, y] of offsets) {
-        if (pattern === 'hex' && y !== 0 && x === (Math.floor(i / size) % 2 ? -1 : 1)) continue
         const col = (i % size) + x,
           row = Math.floor(i / size) + y
         if (col >= 0 && col < size && row >= 0 && row < size) out.push(row * size + col)

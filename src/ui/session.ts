@@ -18,7 +18,13 @@ export function preferences(
       : (data.motion ?? (reduce ? 'reduced' : 'full'))
   return { sound: data.sound ?? true, contrast: data.contrast ?? false, motion }
 }
-export type Saved = { version: 1 | 2; game: Game; camera: Camera; seconds: number }
+export type Saved = {
+  version: 1 | 2
+  game: Game
+  camera: Camera
+  seconds: number
+  remainderMs?: number
+}
 let db: Promise<IDBDatabase> | undefined
 function getDB() {
   return (db ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -56,18 +62,21 @@ export function restore(data?: Saved) {
     // Keep an old hand intact, including any ordinary final cards.
     for (const card of g.hand) if (card.kind === 'power') card.transcendent = false
   }
-  return new Session(g, data.camera, data.seconds)
+  g.restoreScans()
+  return new Session(g, data.camera, data.seconds, data.remainderMs)
 }
 export class Session {
   camera: Camera
   private listeners = new Set<() => void>()
   private tick = 0
   private delay = 0
+  private clockFrom: number | null = null
   failed = false
   constructor(
     readonly game: Game,
     camera?: Camera,
     public seconds = 0,
+    private remainderMs = 0,
   ) {
     this.camera = camera ?? { x: game.size / 2, y: game.size / 2, zoom: 32 }
   }
@@ -82,7 +91,36 @@ export class Session {
     this.tick++
     this.listeners.forEach((f) => f())
   }
+  setClockRunning(running: boolean) {
+    this.syncClock()
+    this.clockFrom = running ? performance.now() : null
+  }
+  // Measure elapsed time, including delayed browser callbacks. Only persist the duration.
+  syncClock() {
+    if (this.clockFrom === null) return
+    const now = performance.now()
+    const elapsed = Math.min(
+      now - this.clockFrom,
+      this.game.cursed('deadline') ? this.game.digTimeMs : Infinity,
+    )
+    this.clockFrom = now
+    this.remainderMs += elapsed
+    const seconds = Math.floor(this.remainderMs / 1000)
+    this.seconds += seconds
+    this.remainderMs -= seconds * 1000
+    if (this.game.elapse(elapsed)) {
+      this.clockFrom = null
+      this.notify()
+      void this.save()
+    } else if (seconds) {
+      this.notify()
+      if (this.seconds % 5 < seconds) this.queue()
+    }
+  }
   act(fn: () => void) {
+    // A late click cannot beat the deadline if the timeout callback was throttled.
+    this.syncClock()
+    if (this.game.timedOut) return false
     const old = this.game.revision
     fn()
     if (old === this.game.revision) return false
@@ -104,12 +142,15 @@ export class Session {
         game: Object.assign({}, this.game, { events: [], shifted: [], changed: [] }),
         camera: this.camera,
         seconds: this.seconds,
+        remainderMs: this.remainderMs,
       }
       tx.objectStore('games').put(record, 'current')
       tx.onabort = () => {
         this.failed = true
         this.notify()
       }
+      // Start the commit now, before a reload can tear down the event loop.
+      tx.commit()
     } catch {
       this.failed = true
       this.notify()
