@@ -456,6 +456,34 @@ describe('downgrade', () => {
 })
 describe('save upgrades', () => {
   const camera = { x: 20, y: 20, zoom: 32 }
+  it('recovers only time lost since the same turn of the same run was saved', () => {
+    const g = controlled()
+    pick(g, { kind: 'curse', id: 'deadline' })
+    g.elapse(5000)
+    const save = {
+      version: 2 as const,
+      game: g,
+      runId: 'first',
+      camera,
+      seconds: 12,
+      remainderMs: 800,
+    }
+    const clock = { runId: 'first', revision: g.revision, remainingMs: 23_750 }
+    const resumed = restore(save, clock)!
+    expect(resumed.game.digTimeMs).toBe(23_750)
+    expect(resumed.seconds).toBe(44)
+    expect(g.digTimeMs).toBe(55_000)
+    for (const invalid of [
+      { ...clock, runId: 'another-run' },
+      { ...clock, revision: g.revision - 1 },
+      { ...clock, remainingMs: 59_000 },
+      { ...clock, remainingMs: -1 },
+    ]) {
+      const original = restore(save, invalid)!
+      expect(original.game.digTimeMs).toBe(55_000)
+      expect(original.seconds).toBe(12)
+    }
+  })
   it('restores retired scan rules and replaces retired choices without changing other cards', () => {
     const g = new Game(2, '0')
     g.dig(5050)
