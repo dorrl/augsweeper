@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   Flag,
+  ScanSearch,
+  Crosshair,
   Clock3,
   Copy,
   Check,
@@ -13,7 +15,7 @@ import {
 } from 'lucide-react'
 import { levels, trees, type Power, type Card, slots } from '../game/catalog'
 import { threshold } from '../game/board'
-import { type Game, type Active } from '../game/game'
+import { flagReviewLimit, type Game, type Active } from '../game/game'
 import { Hand, Inventory, Notices, type HandView } from './Rewards'
 import { Session, tone, type Settings } from './session'
 import { Board } from './Board'
@@ -65,6 +67,7 @@ export function GameScreen({
     g.extraStrikes && g.ready('strike') ? 'strike' : null,
   )
   const [map, setMap] = useState(false)
+  const [reviewFocus, setReviewFocus] = useState<{ index: number } | null>(null)
   const [result, setResult] = useState(true)
   const [time, setTime] = useState(session.seconds)
   const over = g.status !== 'playing'
@@ -100,6 +103,19 @@ export function GameScreen({
     return () => clearTimeout(id)
   }, [note, leaving])
   const frozen = paused || map || over || reward || !!leaving
+  const flagsLeft = g.mineCount - g.flagCount
+  const reviewed = g.reviewedFlag
+  const showReview = !over && !reward && (g.canReviewFlag || reviewed >= 0)
+  const percent =
+    g.remaining === 0 ? 100 : Math.min(99.9, (g.revealed * 100) / (g.total - g.mineCount))
+  function review() {
+    if (frozen) return
+    if (g.canReviewFlag) play(() => g.reviewFlag())
+    if (g.reviewedFlag >= 0) {
+      setActive(null)
+      setReviewFocus({ index: g.reviewedFlag })
+    }
+  }
   const start = threshold(g.claimed, g.total),
     end = threshold(g.claimed + 1, g.total)
   const progress = Math.min(end - start, g.revealed - start)
@@ -167,38 +183,64 @@ export function GameScreen({
       <section className="metrics">
         <div className="stats">
           <b>{levels[g.level].name}</b>
-          <span title="남은 지뢰">
+          <span
+            className={flagsLeft < 0 ? 'excessFlags' : ''}
+            title={flagsLeft < 0 ? '지뢰 수보다 많은 깃발' : '남은 지뢰'}
+          >
             <Flag />
-            {g.mineCount - g.flagCount}
+            {flagsLeft < 0 ? -flagsLeft + '개 초과' : flagsLeft}
           </span>
           <span>
             <Clock3 />
             {showTime(time)}
           </span>
-          <span title="공개한 안전 칸">
+          <span title={'남은 안전 칸 ' + g.remaining + '개'}>
             <CircleCheck />
-            {((g.revealed * 100) / (g.total - g.mineCount)).toFixed(1)}%
+            {percent.toFixed(1)}%
           </span>
         </div>
-        <div className={'meter ' + (reward ? 'full ' : '') + (g.curseTurn ? 'bad' : '')}>
-          <div className="row">
-            <b>
-              {g.curseTurn ? <Skull /> : <Sparkles />}
-              {g.claimed + 1}번째 {g.curseTurn ? '저주' : '증강'}
-            </b>
-            <span>
-              {progress} / {end - start}칸
+        {showReview ? (
+          <div className={'flagReview' + (reviewed >= 0 ? ' located' : '')}>
+            <span role="status">
+              <b>안전 칸 {g.remaining}개 남음</b>
+              {reviewed >= 0 ? '초록 체크 칸을 파세요' : '잘못된 깃발 1개 해제'}
             </span>
+            <button onClick={review} disabled={frozen}>
+              {reviewed >= 0 ? (
+                <>
+                  <Crosshair />
+                  표식으로 이동
+                </>
+              ) : (
+                <>
+                  <ScanSearch />
+                  깃발 점검
+                </>
+              )}
+            </button>
           </div>
-          <div>
-            <div style={{ width: (progress * 100) / (end - start) + '%' }} />
+        ) : (
+          <div className={'meter ' + (reward ? 'full ' : '') + (g.curseTurn ? 'bad' : '')}>
+            <div className="row">
+              <b>
+                {g.curseTurn ? <Skull /> : <Sparkles />}
+                {g.claimed + 1}번째 {g.curseTurn ? '저주' : '증강'}
+              </b>
+              <span>
+                {progress} / {end - start}칸
+              </span>
+            </div>
+            <div>
+              <div style={{ width: (progress * 100) / (end - start) + '%' }} />
+            </div>
           </div>
-        </div>
+        )}
       </section>
       <div className="playArea">
         {!leaving && note === g.revision && <Notices key={note} g={g} />}
         <Board
           session={session}
+          reviewFocus={reviewFocus}
           mapOpen={map}
           onMap={setMap}
           disabled={paused || !!leaving || reward || (over && result)}
@@ -231,6 +273,7 @@ export function GameScreen({
           '아무 칸이나 눌러 시작하세요. 첫 3×3칸은 안전합니다.'
         ) : (
           g.message ||
+          (g.remaining <= flagReviewLimit && '안전 칸 ' + g.remaining + '개 남음') ||
           (g.claimed < 5
             ? '초반 성장 · 20칸마다 증강을 선택합니다.'
             : '다음 저주까지 ' + (5 - (g.claimed % 5)) + '회')

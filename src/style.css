@@ -677,6 +677,72 @@ body:has(.game) {
 .stats svg {
   width: 17px;
 }
+.excessFlags {
+  color: #ab4017;
+  font-weight: 650;
+}
+.flagReview {
+  --accent: #a54118;
+  color: var(--accent);
+  background: #fff3e7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1;
+  gap: 8px;
+  padding: 8px 10px 8px 16px;
+  font-size: 14px;
+  border-radius: 12px;
+}
+.flagReview.located {
+  --accent: #066453;
+  background: #e5f8f0;
+}
+.flagReview b {
+  display: block;
+  margin-bottom: 2px;
+}
+.flagReview button {
+  border-radius: 24px;
+  background: var(--accent);
+  color: white;
+  min-height: 36px;
+  padding: 0 16px;
+  white-space: nowrap;
+  gap: 6px;
+  font-weight: 620;
+}
+.flagReview button:hover {
+  filter: brightness(0.9);
+}
+.reviewMarker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 12px;
+  aspect-ratio: 1;
+  border-radius: 18%;
+  pointer-events: none;
+  border: 2px solid #045a49;
+  box-shadow: 0 0 0 2px white;
+}
+.board .reviewMarker::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid #009670;
+  animation: reviewPulse 0.75s ease-out 2 both;
+}
+@keyframes reviewPulse {
+  to {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+.map .reviewMarker {
+  background: #4fe6b0;
+  border-radius: 50%;
+}
 .meter {
   flex: 1;
   --color: #176e68;
@@ -1141,6 +1207,14 @@ body:has(.game) {
   .stats b {
     padding: 4px 12px;
   }
+  .flagReview {
+    font-size: 12px;
+    padding: 4px 5px 4px 10px;
+  }
+  .flagReview button {
+    padding: 0 12px;
+    font-size: 13px;
+  }
   .meter {
     font-size: 13px;
   }
@@ -1216,6 +1290,22 @@ body:has(.game) {
     display: flex;
   }
   .meter {
+    font-size: 12px;
+  }
+  .flagReview {
+    font-size: 12px;
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .flagReview span {
+    font-size: 0;
+  }
+  .flagReview b {
+    font-size: 12px;
+    margin: 0;
+  }
+  .flagReview button {
+    padding: 0 8px;
     font-size: 12px;
   }
   .stats span:last-child {

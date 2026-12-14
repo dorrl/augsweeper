@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { Game } from './game'
+import { Game, flagReviewLimit } from './game'
 import { earned, neighbors, threshold } from './board'
 import { type Card, type Power, type Node, trees, keys, next } from './catalog'
 
@@ -73,6 +73,85 @@ describe('first dig and reveals', () => {
     g.dig(target)
     expect(g.status).toBe('won')
     expect(g.hand).toHaveLength(0)
+  })
+})
+
+describe('endgame flag review', () => {
+  function endgame(left: number) {
+    const g = started()
+    const cells = Array.from(g.open.keys())
+      .filter((i) => !g.mines[i] && !g.open[i] && g.numbers[i] > 0)
+      .slice(0, left)
+    for (let i = 0; i < g.total; i++) {
+      if (g.mines[i]) g.flag(i)
+      else if (!cells.includes(i)) g.open[i] = 1
+    }
+    g.revealed = g.total - g.mineCount - left
+    g.claimed = earned(g.revealed, g.total)
+    return { g, cells }
+  }
+  it('corrects one manual flag at a time without digging, rolling or consuming a charge', () => {
+    const { g, cells } = endgame(3)
+    const mine = g.mines.indexOf(1)
+    g.flags[mine] = 2
+    for (const i of cells) g.flag(i)
+    for (const i of cells) {
+      const { digs, revealed, rng, flagCount, claimed } = g
+      expect(g.canReviewFlag).toBe(true)
+      g.reviewFlag()
+      expect(g.reviewedFlag).toBe(i)
+      expect(g.changed).toEqual([i])
+      expect(g.flags[i]).toBe(0)
+      expect(g.flags[mine]).toBe(2)
+      expect(g.canReviewFlag).toBe(false)
+      const revision = g.revision
+      g.flag(i)
+      g.reviewFlag()
+      expect(g).toMatchObject({
+        revision,
+        digs,
+        revealed,
+        rng,
+        claimed,
+        flagCount: flagCount - 1,
+        status: 'playing',
+      })
+      g.dig(i)
+      expect(g.reviewedFlag).toBe(-1)
+    }
+    expect(g.flagCount).toBe(g.mineCount)
+    expect(g.status).toBe('won')
+  })
+  it('requires an excess and the final ten safe cells, with no pending choice', () => {
+    const { g, cells } = endgame(flagReviewLimit + 1)
+    g.flag(cells[0])
+    g.reviewFlag()
+    expect(g.flags[cells[0]]).toBe(1)
+    g.dig(cells[1])
+    expect(g.remaining).toBe(flagReviewLimit)
+    g.hand = [{ kind: 'supply', id: 'guard' }]
+    expect(g.canReviewFlag).toBe(false)
+    g.choose(g.hand[0])
+    expect(g.canReviewFlag).toBe(true)
+    g.flag(g.mines.indexOf(1))
+    expect(g.canReviewFlag).toBe(false)
+    const rev = g.revision
+    g.reviewFlag()
+    expect(g.revision).toBe(rev)
+  })
+  it('preserves the two digs required to clear a rock under a mistaken flag', () => {
+    const {
+      g,
+      cells: [i],
+    } = endgame(1)
+    g.rocks[i] = 1
+    g.flag(i)
+    g.reviewFlag()
+    g.dig(i)
+    expect(g.reviewedFlag).toBe(i)
+    expect(g.status).toBe('playing')
+    g.dig(i)
+    expect(g.status).toBe('won')
   })
 })
 

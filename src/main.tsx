@@ -21,7 +21,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { levels, keys, trees, curses, supplies, nodes, describe, type Card } from './game/catalog'
-import { Game } from './game/game'
+import { Game, flagReviewLimit } from './game/game'
 import { DifficultyArt, HeroArt, Emblem } from './ui/Art'
 import { Preview, useDemo } from './ui/Preview'
 import { Session, load, tone, type Settings, preferences, type Motion } from './ui/session'
@@ -295,6 +295,12 @@ function Help() {
         이름이나 내 슬롯을 눌러 다시 볼 수 있어요. 충전된 슬롯에서는 재생 버튼을 누르세요.
       </p>
       <p>초록색 체크 표식은 열어도 안전해요. 짙은 안개는 다음 삽질이나 안개 걷기로 해제합니다.</p>
+      <h3>마지막에 깃발이 남는다면</h3>
+      <p>
+        안전 칸이 {flagReviewLimit}개 이하로 남고 깃발이 지뢰보다 많으면 상단에 ‘깃발 점검’이
+        나타나요. 누르면 잘못 꽂은 깃발 하나를 빼고 그 위치로 이동해요. 초록 체크 칸을 파면 남은
+        초과 깃발도 하나씩 점검할 수 있어요.
+      </p>
       <h3>조작법</h3>
       {[
         ['땅 파기', '클릭 또는 탭'],

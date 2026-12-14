@@ -27,6 +27,9 @@ export type { Active } from './effects'
 type Predicate = (i: number) => boolean
 type Result = 'playing' | 'lost' | 'won'
 
+export const flagReviewLimit = 10
+export const reviewedMark = 3
+
 export class Game {
   readonly size: number
   readonly total: number
@@ -36,7 +39,7 @@ export class Game {
   flags: Uint8Array // 1 player, 2 confirmed
   rocks: Uint8Array // 1 untouched, 2 cracked
   hidden: Uint8Array
-  safe: Uint8Array // 1 supply, 2 compass
+  safe: Uint8Array // 1 supply, 2 compass, 3 corrected manual flag
   sealed: Uint8Array
   veiled: number[] = []
   revivals = 0
@@ -110,6 +113,19 @@ export class Game {
   }
   get remaining() {
     return this.total - this.mineCount - this.revealed
+  }
+  get reviewedFlag() {
+    return this.remaining <= flagReviewLimit ? this.safe.indexOf(reviewedMark) : -1
+  }
+  get canReviewFlag() {
+    return (
+      !this.blocked &&
+      this.first >= 0 &&
+      this.remaining > 0 &&
+      this.remaining <= flagReviewLimit &&
+      this.flagCount > this.mineCount &&
+      this.reviewedFlag === -1
+    )
   }
   get curseTurn() {
     return (this.claimed + 1) % 5 === 0
@@ -360,6 +376,16 @@ export class Game {
     const done = this.capture('flag', i)
     this.mark(i, this.flags[i] ? 0 : 1)
     done()
+  }
+  reviewFlag() {
+    if (!this.canReviewFlag) return
+    // Scan only on request. A safe mark protects the correction until the player digs.
+    const i = this.flags.findIndex((flag, j) => flag === 1 && !this.mines[j] && !this.open[j])
+    if (i === -1) return
+    this.start()
+    this.mark(i, 0)
+    this.safe[i] = reviewedMark
+    this.message = '안전 칸에 꽂힌 깃발을 하나 해제했어요.'
   }
   private revivalBonus() {
     const pct = this.has('life', 'final')

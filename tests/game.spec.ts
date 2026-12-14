@@ -241,3 +241,68 @@ test('reduced motion setting and immediate static previews', async ({ page: p })
   await p.getByTestId('reward').first().click()
   await expect(p.locator('.cardIntro')).toContainText('2번째')
 })
+
+test('endgame flag review navigates to each mistake and survives a reload', async ({ page: p }) => {
+  await start(p, '0')
+  await p.getByTestId('board').click({ position: await center(p) })
+  await button(p, '일시 정지').click()
+  await button(p, '홈으로').click()
+  await expect(button(p, '이어하기')).toBeVisible()
+  await p.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('augsweeper')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('games', 'readwrite')
+      const store = tx.objectStore('games')
+      const req = store.get('current')
+      req.onsuccess = () => {
+        const save = req.result
+        const g: Game = save.game
+        // Two manual mistakes in opposite corners. All real mines are already confirmed.
+        const first = g.mines.indexOf(0),
+          last = g.mines.lastIndexOf(0)
+        for (let i = 0; i < g.total; i++) {
+          g.flags[i] = g.mines[i] ? 2 : i === first || i === last ? 1 : 0
+          g.open[i] = g.flags[i] ? 0 : 1
+        }
+        g.flagCount = g.mineCount + 2
+        g.revealed = g.total - g.flagCount
+        g.claimed = 31
+        store.put(save, 'current')
+      }
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+    sessionStorage.setItem('augRoute', 'playing')
+  })
+  await p.reload()
+  await expect(p.locator('.excessFlags')).toHaveText('2개 초과')
+  await expect(p.locator('.stats')).toContainText('99.9%')
+  await button(p, '깃발 모드 전환').click()
+  await p.keyboard.press('f')
+  const cell = p.locator('.board .reviewMarker')
+  for (const left of [2, 1]) {
+    await expect(p.locator('.flagReview')).toContainText('안전 칸 ' + left + '개 남음')
+    await button(p, '깃발 점검').click()
+    await expect(cell).toBeInViewport()
+    await expect(button(p, '깃발 모드 전환')).toHaveAttribute('aria-pressed', 'false')
+    if (left === 2) {
+      await expect(p.locator('.excessFlags')).toHaveText('1개 초과')
+      await p.reload()
+      await expect(button(p, '표식으로 이동')).toBeVisible()
+      await p.setViewportSize({ width: 390, height: 844 })
+      await button(p, '표식으로 이동').click()
+    }
+    await expect(cell).toBeInViewport()
+    const box = (await cell.boundingBox())!
+    expect(box.width).toBeGreaterThanOrEqual(40)
+    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
+  await expect(p.getByRole('dialog')).toContainText('모든 땅을 밝혔어요')
+  await expect(p.locator('.stats')).toContainText('100.0%')
+  await expect(p.locator('.flagReview')).toHaveCount(0)
+})
