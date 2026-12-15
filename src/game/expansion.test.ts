@@ -224,6 +224,53 @@ describe('activation events and balance', () => {
   })
 })
 
+describe('triangulation', () => {
+  it.each([2, 3])('counts %i mines alongside one confirmed by a previous dig', (remaining) => {
+    const g = controlled()
+    equip(g, 'triangulate')
+    equip(g, 'archive')
+    // Both digs see the same row of three mines. Only the second can see the extra mine.
+    const first = 1275,
+      second = first + 2 * g.size
+    const row = first + g.size
+    g.mines.fill(1, row - 1, row + 2)
+    if (remaining === 3) g.mines[second + 1] = 1
+    g.mineCount = remaining + 1
+    g.numbers[first] = 3
+    g.numbers[second] = g.mineCount
+    g.flag(row)
+    g.dig(first)
+    expect(g.events.at(-1)).toMatchObject({ sourceId: 'triangulate', confirmed: 1 })
+    g.dig(second)
+    expect(g.events.some((e) => e.sourceId === 'triangulate')).toBe(remaining === 3)
+    expect(g.numbers[second]).toBe(remaining + 1)
+    expect(g.archive).toEqual(remaining === 3 ? [3, 4] : [3])
+  })
+
+  it('checks both upgraded thresholds and the bonus against the active scan', () => {
+    for (const [upgrade, remaining, confirmed] of [
+      ['A', 1, 0],
+      ['A1', 0, 0],
+      ['A1', 1, 1],
+      ['A2', 3, 1],
+      ['A2', 4, 3],
+    ] as const) {
+      const g = controlled()
+      const i = 1275
+      const cells = neighbors(g.size, 'knight')[i].slice(0, remaining + 1)
+      for (const j of cells) g.mines[j] = 1
+      g.mines[0] = 1 // A distant target would still be marked on a false trigger.
+      g.mineCount = cells.length + 1
+      pick(g, { kind: 'curse', id: 'knight' })
+      pick(g, { kind: 'supply', id: 'guard' })
+      g.dig(cells[0])
+      equip(g, 'triangulate', upgrade === 'A' ? ['A'] : ['A', upgrade])
+      g.dig(i)
+      expect(g.flagCount).toBe(1 + confirmed)
+    }
+  })
+})
+
 describe('new curses', () => {
   it('keeps exactly four scan curses', () => {
     expect([...patterns].sort()).toEqual(['cross', 'knight', 'ring', 'wide'])

@@ -727,6 +727,11 @@ export class Game {
     exposed: number[],
     compass: boolean,
   ) {
+    // Snapshot the clue before other powers on this dig can confirm or remove mines.
+    const unconfirmed =
+      cover >= 0 && this.has('triangulate')
+        ? num - this.adj[i].filter((j) => this.flags[j] === 2).length
+        : 0
     for (const b of this.powers) {
       const id = b.id,
         h = (n: Node) => b.path.includes(n)
@@ -752,8 +757,8 @@ export class Game {
           }
           break
         case 'triangulate':
-          if (cover >= 0 && num >= (h('A1') ? 1 : h('A') ? 2 : 3)) {
-            const count = (h('B1') ? 3 : h('B') ? 2 : 1) + (h('A2') && num >= 4 ? 2 : 0)
+          if (unconfirmed >= (h('A1') ? 1 : h('A') ? 2 : 3)) {
+            const count = (h('B1') ? 3 : h('B') ? 2 : 1) + (h('A2') && unconfirmed >= 4 ? 2 : 0)
             const found = this.confirm(
               this.nearest(i, count, (j) => !!this.mines[j] && !this.flags[j]),
             )
