@@ -110,7 +110,9 @@ export function GameScreen({
   const [leaving, setLeaving] = useState<{ card: Card; view: HandView } | null>(null)
   const [settled, setSettled] = useState(g.revision)
   const [note, setNote] = useState(-1)
-  const showing = g.timedOut || settled === g.revision || settings.motion !== 'full'
+  const fadingDig =
+    settings.motion === 'reduced' && g.events.some((e) => e.type === 'dig' && e.revealed > 0)
+  const showing = g.timedOut || settled === g.revision || (settings.motion !== 'full' && !fadingDig)
   useEffect(() => {
     if (!leaving) return
     // Fallback for browsers that cancel the CSS animation.

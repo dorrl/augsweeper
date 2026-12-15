@@ -231,6 +231,57 @@ test('preview is independent and a rolled transcendent final survives reload', a
   await expect(p.locator('.slot.aiming')).toHaveCount(1)
   await expect(p.locator('.powerDetails')).toHaveCount(0)
 })
+for (const motion of ['full', 'reduced', 'off'] as const) {
+  test('dig reveal and ability preview in ' + motion + ' mode', async ({ page: p }) => {
+    const time = Date.now()
+    await p.clock.install({ time: new Date(time) })
+    await p.addInitScript(
+      (motion) => localStorage.setItem('augPrefs', JSON.stringify({ motion })),
+      motion,
+    )
+    await start(p)
+    await p.clock.pauseAt(new Date(time + 60_000))
+    await p.clock.runFor(32)
+    await p.getByTestId('board').click({ position: await center(p) })
+
+    // Seed 4 opens both the origin and the cell nine columns to its left.
+    const cover = () =>
+      p.locator('canvas.boardEffects').evaluate((canvas: HTMLCanvasElement) => {
+        const ctx = canvas.getContext('2d')!
+        const x = canvas.width / 2 + 16,
+          y = canvas.height / 2 + 16
+        return [0, 9].map((col) => ctx.getImageData(x - col * 32, y, 1, 1).data[3])
+      })
+    await p.clock.runFor(48)
+    const [near, far] = await cover()
+    if (motion === 'full') {
+      expect(near).toBe(0)
+      expect(far).toBe(255)
+    } else if (motion === 'reduced') {
+      expect(near).toBeGreaterThan(0)
+      expect(near).toBeLessThan(far)
+      expect(far).toBeLessThan(255)
+      await expect(p.getByTestId('reward')).toHaveCount(0)
+    } else expect([near, far]).toEqual([0, 0])
+    await p.clock.fastForward(192)
+    const [, late] = await cover()
+    if (motion === 'reduced') expect(late).toBeGreaterThan(0)
+    else expect(late).toBe(0)
+    await p.clock.fastForward(160)
+    expect(await cover()).toEqual([0, 0])
+
+    await button(p, '두 번째 기회 미리보기').click()
+    const preview = p.locator('.miniDemo canvas')
+    await expect(preview).toBeVisible()
+    const frames = new Set<string>()
+    for (let i = 0; i < 3; i++) {
+      await p.clock.fastForward(500)
+      frames.add(await preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL()))
+    }
+    expect(frames.size).toBe(motion === 'off' ? 1 : 3)
+  })
+}
+
 test('reduced motion setting and immediate static previews', async ({ page: p }) => {
   await p.emulateMedia({ reducedMotion: 'reduce' })
   await p.goto('./')

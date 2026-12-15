@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { GameEffectEvent } from '../game/effects'
-import { canvasContext, type View } from './paint'
+import type { Game } from '../game/game'
+import { canvasContext, coveredColor, coveredTile, type View } from './paint'
 import { accent } from './Art'
-import type { Motion } from './session'
+import type { Settings } from './session'
 
 function color(e: GameEffectEvent) {
   if (e.transcendent) return '#e79909'
@@ -15,6 +16,41 @@ function onScreen(i: number, size: number, v: View) {
   const x = (i % size) - v.left,
     y = Math.floor(i / size) - v.top
   return x >= -1 && y >= -1 && x * v.zoom <= v.w && y * v.zoom <= v.h
+}
+
+// Cover every newly opened tile, then clear from the click outwards. Build the
+// path once in local coordinates so a pan or zoom can follow the same wave.
+function digWave(tiles: number[], origin: number, size: number, zoom: number, contrast: boolean) {
+  const path = new Path2D()
+  let distance = 0
+  for (const i of tiles) {
+    const dx = (i % size) - (origin % size)
+    const dy = Math.floor(i / size) - Math.floor(origin / size)
+    distance = Math.max(distance, Math.hypot(dx, dy))
+    coveredTile(path, (dx - 0.5) * zoom, (dy - 0.5) * zoom, zoom)
+  }
+  const radius = (distance + Math.SQRT1_2) * zoom
+  const edge = Math.min(zoom * 1.2, radius * 0.7)
+  const cover = coveredColor(contrast)
+  return {
+    duration: Math.min(220, 105 + distance * 15),
+    draw(ctx: CanvasRenderingContext2D, x: number, y: number, z: number, t: number) {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.scale(z / zoom, z / zoom)
+      const front = (radius + edge) * t * (1.4 - 0.4 * t)
+      ctx.fillStyle = cover
+      if (front > 0) {
+        const wave = ctx.createRadialGradient(0, 0, Math.max(0, front - edge), 0, 0, front)
+        wave.addColorStop(0, '#b8d9ff00')
+        wave.addColorStop(0.55, '#9ac7ffab')
+        wave.addColorStop(1, cover)
+        ctx.fillStyle = wave
+      }
+      ctx.fill(path)
+      ctx.restore()
+    },
+  }
 }
 
 export function MapPings({
@@ -50,15 +86,13 @@ export function MapPings({
 
 // The engine has already settled the turn. This layer only reads the public changes.
 export function BoardEffects({
-  events,
+  game: { events, size, open },
   view,
-  size,
-  motion,
+  settings: { motion, contrast },
 }: {
-  events: GameEffectEvent[]
+  game: Game
   view: View
-  size: number
-  motion: Motion
+  settings: Settings
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const camera = useRef(view)
@@ -73,16 +107,37 @@ export function BoardEffects({
     const cap = Math.max(1, Math.floor((camera.current.w < 700 ? 80 : 200) / events.length))
     const bursts = events.map((e, index) => {
       const visible = e.targets.filter((i) => onScreen(i, size, camera.current))
+      const digging = e.type === 'dig' && e.revealed > 0
+      const spread =
+        digging && !reduced
+          ? digWave(
+              visible.filter((i) => open[i]),
+              e.origin,
+              size,
+              camera.current.zoom,
+              contrast,
+            )
+          : null
+      // Reduced digs keep the original staggered tile fade without the pulse.
+      const brief = reduced && !digging
       const stride = Math.max(1, Math.ceil(visible.length / cap))
-      const tiles = visible.filter((_, i) => i % stride === 0)
-      const duration = reduced
+      const tiles = spread ? [] : visible.filter((_, i) => i % stride === 0)
+      const duration = brief
         ? 160
         : e.transcendent || e.type === 'revive' || e.type === 'win'
           ? 740
           : e.sourceId
             ? 510
-            : 310
-      return { e, ink: color(e), tiles, duration, delay: reduced ? 0 : Math.min(index, 4) * 40 }
+            : (spread?.duration ?? 310)
+      return {
+        e,
+        ink: color(e),
+        tiles,
+        spread,
+        brief,
+        duration,
+        delay: reduced ? 0 : Math.min(index, 4) * 40,
+      }
     })
     let frame = 0
     function paint(now: number) {
@@ -93,13 +148,17 @@ export function BoardEffects({
       const x = (i: number) => ((i % size) - v.left + 0.5) * z
       const y = (i: number) => (Math.floor(i / size) - v.top + 0.5) * z
       let more = false
-      for (const { e, ink, tiles, duration, delay } of bursts) {
-        const t = (now - start - delay) / duration
+      for (const { e, ink, tiles, spread, brief, duration, delay } of bursts) {
+        const t = (Math.max(0, now - start) - delay) / duration
         if (t >= 1) continue
         more = true
         if (t < 0 || e.origin < 0) continue
         const ox = x(e.origin),
           oy = y(e.origin)
+        if (spread) {
+          spread.draw(ctx, ox, oy, z, t)
+          continue
+        }
         const wave = 1 - (1 - t) ** 3
         const id = e.sourceId
         ctx.save()
@@ -111,9 +170,9 @@ export function BoardEffects({
           ctx.stroke()
         }
         ctx.globalAlpha = 0.8 * (1 - t)
-        if (reduced) {
+        if (brief) {
           ctx.strokeRect(ox - z / 2, oy - z / 2, z, z)
-        } else {
+        } else if (!reduced) {
           const shield = e.type === 'revive' || e.type === 'defend'
           const scan = id === 'radar' || id === 'survey' || id === 'compass' || id === 'water'
           if (scan || shield) {
@@ -158,11 +217,11 @@ export function BoardEffects({
           }
         }
         tiles.forEach((j, k) => {
-          const progress = reduced ? t : Math.max(0, (t - (0.35 * k) / tiles.length) / 0.65)
+          const progress = brief ? t : Math.max(0, (t - (0.35 * k) / tiles.length) / 0.65)
           if (progress >= 1) return
-          const r = z * (reduced ? 0.44 : 0.47 - 0.22 * progress)
+          const r = z * (brief ? 0.44 : 0.47 - 0.22 * progress)
           ctx.globalAlpha = (1 - progress) * (id ? 0.48 : 0.72)
-          ctx.fillStyle = e.type === 'dig' ? '#dce1e9' : ink
+          ctx.fillStyle = e.type === 'dig' ? coveredColor(contrast) : ink
           ctx.fillRect(x(j) - r, y(j) - r, r * 2, r * 2)
           if (id) ctx.strokeRect(x(j) - r, y(j) - r, r * 2, r * 2)
         })
@@ -181,6 +240,6 @@ export function BoardEffects({
       stop()
       document.removeEventListener('visibilitychange', stop)
     }
-  }, [events, motion, size])
+  }, [events, motion, size, open, contrast])
   return <canvas aria-hidden className="boardEffects" ref={ref} />
 }
