@@ -322,7 +322,7 @@ export function Board({
               }}
             />
           )}
-          <BoardEffects events={g.events} view={view} size={g.size} motion={settings.motion} />
+          <BoardEffects game={g} view={view} settings={settings} />
         </div>
         <div className="tools">
           <button title="축소" aria-label="축소" onClick={() => zoom(1 / 1.25)}>

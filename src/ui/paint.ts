@@ -34,6 +34,17 @@ const palette = [
   '#151a26',
   '#666',
 ]
+export const coveredColor = (contrast: boolean) => (contrast ? '#afb9cc' : '#dce1e9')
+const tileGap = (z: number) => (z < 10 ? 0.35 : 0.9)
+
+// Share the exact outline between the board and the temporary dig cover.
+export function coveredTile(path: CanvasPath, x: number, y: number, z: number) {
+  const gap = tileGap(z)
+  const width = z - 2 * gap
+  if (z >= 15) path.roundRect(x + gap, y + gap, width, width, z * 0.12)
+  else path.rect(x + gap, y + gap, width, width)
+}
+
 function tile(
   ctx: CanvasRenderingContext2D,
   g: Game,
@@ -47,7 +58,6 @@ function tile(
   const open = !!g.open[i],
     flag = g.flags[i],
     mine = g.status === 'lost' && !!g.mines[i]
-  const gap = z < 10 ? 0.35 : 0.9
   ctx.fillStyle = '#fff'
   ctx.fillRect(x, y, z + 0.2, z + 0.2)
   ctx.fillStyle =
@@ -63,14 +73,15 @@ function tile(
               ? '#f6f7f9'
               : g.rocks[i] === 2
                 ? '#c4b49f'
-                : contrast
-                  ? '#afb9cc'
-                  : '#dce1e9'
+                : coveredColor(contrast)
   if (z >= 15 && !open) {
     ctx.beginPath()
-    ctx.roundRect(x + gap, y + gap, z - 2 * gap, z - 2 * gap, z * 0.12)
+    coveredTile(ctx, x, y, z)
     ctx.fill()
-  } else ctx.fillRect(x + gap, y + gap, z - 2 * gap, z - 2 * gap)
+  } else {
+    const gap = tileGap(z)
+    ctx.fillRect(x + gap, y + gap, z - 2 * gap, z - 2 * gap)
+  }
   const n = g.numbers[i]
   if (z < 6) return
   const cx = x + z / 2,

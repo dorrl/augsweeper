@@ -330,26 +330,19 @@ export function Preview({
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const key = JSON.stringify([card, path])
+  const animated = motion !== 'off'
   useEffect(() => {
     const canvas = ref.current!,
       ctx = canvas.getContext('2d')!
     const { steps, start, n, mode, ink, targets } = model(card, path)
-    let frame = 0,
-      timer = 0
+    let frame = 0
     const startTime = performance.now()
     const w = canvas.width,
       step = w / n
     const x = (i: number) => ((i % n) + 0.5) * step,
       y = (i: number) => (Math.floor(i / n) + 0.5) * step
     const draw = (now: number) => {
-      const t =
-        motion === 'off'
-          ? 0.81
-          : motion === 'reduced'
-            ? (now - startTime) % 2400 > 850
-              ? 0.81
-              : 0.15
-            : ((now - startTime) % 2500) / 2500
+      const t = animated ? ((now - startTime) % 2500) / 2500 : 0.81
       const active = clamp((t - 0.15) * 1.65, 0, 1)
       ctx.clearRect(0, 0, w, w)
       ctx.fillStyle = '#ffffff64'
@@ -405,30 +398,19 @@ export function Preview({
         ctx.strokeStyle = ink
         ctx.strokeRect(x(start) - step * 0.44, y(start) - step * 0.44, step * 0.88, step * 0.88)
       }
-      if (document.hidden || motion === 'off') return
-      if (motion === 'reduced') {
-        const elapsed = (now - startTime) % 2400
-        timer = window.setTimeout(
-          () => draw(performance.now()),
-          Math.ceil((elapsed <= 850 ? 851 : 2401) - elapsed),
-        )
-      } else frame = requestAnimationFrame(draw)
-    }
-    const stop = () => {
-      cancelAnimationFrame(frame)
-      clearTimeout(timer)
+      if (animated && !document.hidden) frame = requestAnimationFrame(draw)
     }
     const resume = () => {
-      stop()
+      cancelAnimationFrame(frame)
       if (!document.hidden) draw(performance.now())
     }
     resume()
     document.addEventListener('visibilitychange', resume)
     return () => {
-      stop()
+      cancelAnimationFrame(frame)
       document.removeEventListener('visibilitychange', resume)
     }
-  }, [key, motion])
+  }, [key, animated])
   return (
     <span className="miniDemo">
       <canvas
