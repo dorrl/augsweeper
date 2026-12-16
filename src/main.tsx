@@ -22,13 +22,15 @@ import {
 } from 'lucide-react'
 import { levels, keys, trees, curses, supplies, nodes, describe, type Card } from './game/catalog'
 import { Game, flagReviewLimit } from './game/game'
-import { DifficultyArt, HeroArt, Emblem } from './ui/Art'
+import { HomeBoard } from './ui/HomeBoard'
+import { Emblem } from './ui/Art'
 import { Preview, useDemo } from './ui/Preview'
 import { Session, load, tone, type Settings, preferences, type Motion } from './ui/session'
 import { Modal } from './ui/Modal'
 import { GameScreen, showTime, SeedCopy } from './ui/GameScreen'
 import 'pretendard/dist/web/variable/pretendardvariable.css'
 import './style.css'
+import './home.css'
 import './rewards.css'
 
 type Panel = 'settings' | 'book' | 'help' | 'pause' | 'seed' | 'replace' | null
@@ -82,7 +84,7 @@ function Header({
   )
 }
 const tips = [
-  '첫 클릭 주변 3×3 영역에는 지뢰가 없어요. 안심하고 시작하세요.',
+  '처음 연 칸 주변 3×3 영역에는 지뢰가 없어요.',
   '20칸을 열 때마다 증강을 골라요. 100칸 이후에는 전체 땅의 3%마다 선택할 수 있어요.',
   '숫자 위에 마우스를 올리면 지뢰를 검사하는 범위가 표시돼요.',
   '다섯 번째 증강마다 해로운 효과가 나타나요. 신중하게 선택하세요.',
@@ -97,6 +99,8 @@ function Start({
   seed,
   start,
   resume,
+  saved,
+  contrast,
   open,
 }: {
   level: number
@@ -104,20 +108,53 @@ function Start({
   seed: string
   start: () => void
   resume?: () => void
+  saved?: Session
+  contrast: boolean
   open: (p: Panel) => void
 }) {
   const [tip, setTip] = useState(0)
   return (
     <main className="wrap lobby">
       <section className="hero">
-        <HeroArt />
-        <div className="heroCopy">
+        <div className="setup">
           <h1>증강 지뢰찾기</h1>
-          <p>
-            땅을 열어 증강을 모으고, 변화하는 규칙 속에서
-            <br />
-            모든 안전한 칸을 찾아보세요.
-          </p>
+          <div className="row">
+            <h2>난이도</h2>
+            <button className="seed" title={seed || '시드 설정'} onClick={() => open('seed')}>
+              <Dices />
+              <span>{seed || '랜덤 시드'}</span>
+              <ChevronDown />
+            </button>
+          </div>
+          <div className="levels" role="group" aria-label="새 게임 난이도">
+            {levels.map((l, i) => (
+              <button
+                className="level"
+                key={i}
+                aria-pressed={level === i}
+                onClick={() => change(i)}
+              >
+                <strong>
+                  <i>{level === i && <Check />}</i>
+                  {l.name}
+                </strong>
+                <span>
+                  <Grid2X2 />
+                  {l.size} × {l.size}
+                </span>
+                <span>
+                  <Bomb />
+                  {l.mines.toLocaleString('en-US')}개
+                </span>
+              </button>
+            ))}
+          </div>
+          {saved && (
+            <p className="saveInfo">
+              진행 중인 {levels[saved.game.level].name} 판 · {saved.game.revealed.toLocaleString()}
+              칸 공개 · {showTime(saved.seconds)}
+            </p>
+          )}
           <div className="actions">
             {resume && (
               <button className="primary" onClick={resume}>
@@ -131,40 +168,7 @@ function Start({
             </button>
           </div>
         </div>
-      </section>
-      <section className="chooseLevel">
-        <div className="row">
-          <h2>난이도 선택</h2>
-          <button className="seed" title={seed || '시드 설정'} onClick={() => open('seed')}>
-            <Dices />
-            <span>{seed || '랜덤 시드'}</span>
-            <ChevronDown />
-          </button>
-        </div>
-        <div className="levels">
-          {levels.map((l, i) => (
-            <button
-              className="level"
-              key={i}
-              data-level={i}
-              aria-pressed={level === i}
-              onClick={() => change(i)}
-            >
-              <DifficultyArt level={i} />
-              <div>
-                <strong>{l.name}</strong>
-                <span>
-                  <Grid2X2 />
-                  {l.size} × {l.size}
-                  <i />
-                  <Bomb />
-                  {l.mines.toLocaleString('en-US')}개
-                </span>
-              </div>
-              <b>{level === i && <Check strokeWidth={3} />}</b>
-            </button>
-          ))}
-        </div>
+        <HomeBoard key={level} level={level} contrast={contrast} saved={saved?.game} />
       </section>
       <div className="tip">
         <Lightbulb />
@@ -426,6 +430,8 @@ function App() {
             seed={seed}
             start={() => (resume ? open('replace') : start())}
             resume={resume}
+            saved={resume ? current : undefined}
+            contrast={settings.contrast}
             open={open}
           />
         ))}

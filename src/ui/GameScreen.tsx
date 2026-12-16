@@ -230,7 +230,7 @@ export function GameScreen({
     <main className="game wrap">
       <section className="metrics">
         <div className="stats">
-          <b data-level={g.level}>{levels[g.level].name}</b>
+          <b>{levels[g.level].name}</b>
           <span title="남은 지뢰">
             <Flag />
             {g.mineCount - g.flagCount}
@@ -265,7 +265,14 @@ export function GameScreen({
             </button>
           </div>
         ) : (
-          <div className={'meter ' + (reward ? 'full ' : '') + (g.curseTurn ? 'bad' : '')}>
+          <div
+            className={
+              'meter ' +
+              (g.claimed < 5 ? 'early ' : '') +
+              (reward ? 'full ' : '') +
+              (g.curseTurn ? 'bad' : '')
+            }
+          >
             <div className="row">
               <b>
                 {g.curseTurn ? <Skull /> : <Sparkles />}

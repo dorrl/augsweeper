@@ -45,9 +45,12 @@
     0 6px 24px #dc970834;
 }
 .card.rare .emblem {
-  --a: #fff8bc;
-  --b: #ffb632;
+  background: linear-gradient(140deg, #fff7c9, #ffc34e);
   color: #774511;
+}
+.card.rare .rewardArt > .emblem svg {
+  background: #fff0a8;
+  box-shadow: inset 0 -5px #efac35;
 }
 .card.rare .rewardText {
   position: relative;
@@ -228,32 +231,6 @@
 .rewardArt:has(.miniDemo) > .emblem svg {
   visibility: hidden;
 }
-.rewardArt:has(.miniDemo) > .emblem:before,
-.rewardArt:has(.miniDemo) > .emblem:after {
-  opacity: 0;
-}
-.emblem {
-  color: color-mix(in srgb, var(--ink) 68%, #101624);
-}
-.emblem.mirror,
-.emblem.echo,
-.emblem.alchemy,
-.emblem.archive {
-  --a: #ead4ff;
-  --b: #96b5fc;
-}
-.emblem.safe,
-.emblem.compass,
-.emblem.water,
-.emblem.life {
-  --a: #cbf6d7;
-  --b: #69dcc2;
-}
-.emblem.battery,
-.emblem.capacitor {
-  --a: #ffefaf;
-  --b: #ffbb80;
-}
 .picking .card {
   animation: dismiss 0.33s ease-in forwards;
 }
@@ -300,9 +277,8 @@
 }
 @media (hover: hover) {
   .card:hover {
-    box-shadow: 0 8px 22px #162d4d16;
     border-color: var(--tone);
-    transform: translateY(-4px);
+    transform: translateY(-2px);
   }
   .card.rare:hover {
     box-shadow:
@@ -343,7 +319,7 @@
 .powerDetails .miniDemo {
   position: relative;
   flex-shrink: 0;
-  background: linear-gradient(135deg, #bdeddc, #9cc6f8);
+  background: #e5ebf0;
   width: 100%;
   height: 140px;
   border-radius: 10px;
@@ -357,7 +333,7 @@
   min-width: 0;
 }
 .entry .miniDemo {
-  background: linear-gradient(120deg, var(--a, #ffedcf), #ffb3a1);
+  background: #f3efeb;
 }
 .book > p {
   font-size: 14px;
@@ -788,8 +764,8 @@ dialog[open] .dialogBody {
     height: 100%;
   }
   .rewardArt > .emblem svg {
-    width: 50%;
-    height: 35%;
+    width: min(65%, 66px);
+    padding: 10%;
   }
   .rewardText {
     gap: 4px;

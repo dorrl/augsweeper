@@ -27,6 +27,55 @@ test('production assets resolve relative to the deployment directory', async ({ 
   await expect(page.locator('.brand img')).toHaveAttribute('src', './icon.svg')
   await expect(page.locator('.hero')).toHaveCSS('display', 'flex')
 })
+test('home practice board reacts to difficulty, keyboard and reset without starting a run', async ({
+  page: p,
+}) => {
+  await p.goto('./')
+  const tiles = p.locator('.study .square')
+  const open = p.locator('.study .dug')
+  const bonus = button(p, '연쇄 굴착 체험')
+  for (const [i, count] of [80, 99, 120].entries()) {
+    await p.locator('.level').nth(i).click()
+    await expect(tiles).toHaveCount(count)
+    const before = await open.count()
+    await bonus.hover()
+    await expect(p.locator('.study .near')).toHaveCount(8)
+    await bonus.focus()
+    await p.keyboard.press('ArrowLeft')
+    await expect(bonus).not.toBeFocused()
+    await p.keyboard.press('ArrowRight')
+    await expect(bonus).toBeFocused()
+    await p.keyboard.press('Enter')
+    await expect(open).toHaveCount(before + 4)
+    await expect(p.locator('.sampleCaption')).toContainText('3개')
+    await button(p, '연습판 초기화').click()
+    await expect(open).toHaveCount(before)
+  }
+  await p.reload()
+  await expect(button(p, '게임 시작')).toBeVisible()
+  await expect(button(p, '이어하기')).toHaveCount(0)
+})
+
+test('home preview and practice leave the saved board intact on a small screen', async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 375, height: 667 })
+  await start(p, '0')
+  await p.getByTestId('board').click({ position: await center(p) })
+  await button(p, '일시 정지').click()
+  await button(p, '홈으로').click()
+  await expect(p.locator('.sample canvas')).toBeVisible()
+  await expect(p.locator('.saveInfo')).toContainText('19칸')
+  await expect(button(p, '이어하기')).toBeInViewport({ ratio: 1 })
+  await button(p, '연습판 보기').click()
+  await button(p, '연쇄 굴착 체험').click()
+  await button(p, '저장된 판').click()
+  await expect(p.locator('.sample canvas')).toBeVisible()
+  await p.reload()
+  await button(p, '이어하기').click()
+  await expect(p.locator('.meter')).toContainText('19 / 20칸')
+})
+
 test('home, catalog, settings and guide', async ({ page: p }) => {
   await p.goto('./')
   await expect(p.locator('h1')).toHaveText('증강 지뢰찾기')
