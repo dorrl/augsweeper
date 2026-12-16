@@ -1,6 +1,6 @@
 # Augsweeper 작업 가이드
 
-이 저장소는 한국어 싱글 플레이 게임 **증강 지뢰찾기**를 만든다. 아래는 v1.7.1까지의 작업 관례다. 새 요청으로 규칙이 바뀌면 관련 코드, 테스트와 문서에 함께 반영한다.
+이 저장소는 한국어 싱글 플레이 게임 **증강 지뢰찾기**를 만든다. 아래는 v1.7.2까지의 작업 관례다. 새 요청으로 규칙이 바뀌면 관련 코드, 테스트와 문서에 함께 반영한다.
 
 ## 사용자와 작업하기
 
@@ -18,6 +18,7 @@ Node.js 24, npm, Vite, React, TypeScript strict, Canvas 2D를 사용한다. 처�
 | 난이도, 증강·저주·보급의 이름과 설명, 강화 경로 | [catalog.ts](src/game/catalog.ts) |
 | 감지 범위, 보상 누적 기준, 시드 해시 | [board.ts](src/game/board.ts) |
 | 삽질·깃발·발동·보상·승패 판정 | [game.ts](src/game/game.ts), [effects.ts](src/game/effects.ts) |
+| 연습판과 저장된 판 미리보기 | [HomeBoard.tsx](src/ui/HomeBoard.tsx), [home.css](src/home.css) |
 | 시작 화면, 도감, 설정, 게임 진행과 대화상자 | [main.tsx](src/main.tsx), [GameScreen.tsx](src/ui/GameScreen.tsx), [Modal.tsx](src/ui/Modal.tsx) |
 | 입력, 카메라, 미니맵, 보드와 효과 그리기 | [Board.tsx](src/ui/Board.tsx), [paint.ts](src/ui/paint.ts), [BoardEffects.tsx](src/ui/BoardEffects.tsx) |
 | 카드, 슬롯, 아이콘, 미리보기 | [Rewards.tsx](src/ui/Rewards.tsx), [Art.tsx](src/ui/Art.tsx), [Preview.tsx](src/ui/Preview.tsx) |

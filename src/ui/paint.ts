@@ -23,7 +23,7 @@ export function canvasContext(canvas: HTMLCanvasElement, w: number, h: number) {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
   return ctx
 }
-const palette = [
+export const palette = [
   '',
   '#2969cf',
   '#07835c',
