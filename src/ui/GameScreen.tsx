@@ -230,7 +230,7 @@ export function GameScreen({
     <main className="game wrap">
       <section className="metrics">
         <div className="stats">
-          <b>{levels[g.level].name}</b>
+          <b data-level={g.level}>{levels[g.level].name}</b>
           <span title="남은 지뢰">
             <Flag />
             {g.mineCount - g.flagCount}

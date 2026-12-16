@@ -325,16 +325,17 @@ export function Board({
           <BoardEffects game={g} view={view} settings={settings} />
         </div>
         <div className="tools">
-          <button title="축소" aria-label="축소" onClick={() => zoom(1 / 1.25)}>
-            <Minus />
-          </button>
-          <button title="배율 초기화" onClick={() => zoom(32 / cam.zoom)}>
-            {Math.round((view.zoom / 32) * 100)}%
-          </button>
-          <button title="확대" aria-label="확대" onClick={() => zoom(1.25)}>
-            <Plus />
-          </button>
-          <i />
+          <div className="zoom" role="group" aria-label="보드 배율">
+            <button title="축소" aria-label="축소" onClick={() => zoom(1 / 1.25)}>
+              <Minus />
+            </button>
+            <button title="배율 초기화" onClick={() => zoom(32 / cam.zoom)}>
+              {Math.round((view.zoom / 32) * 100)}%
+            </button>
+            <button title="확대" aria-label="확대" onClick={() => zoom(1.25)}>
+              <Plus />
+            </button>
+          </div>
           <button title="전체 보기" onClick={() => zoom(fit() / cam.zoom)}>
             <Expand />
             <span>전체 보기</span>

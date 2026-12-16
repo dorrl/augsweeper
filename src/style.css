@@ -146,7 +146,6 @@ nav button:hover,
   color: #000;
 }
 nav i,
-.tools i,
 .level i {
   display: block;
   width: 1px;
@@ -160,7 +159,6 @@ nav i,
 }
 .circle:hover,
 .tools button:hover,
-.tip button:hover,
 .tabs button:hover {
   background: #f1f2f4;
 }
@@ -202,7 +200,7 @@ nav .circle svg {
   font-size: 15px;
 }
 .lobby {
-  padding: clamp(28px, 5vh, 56px) 0 42px;
+  padding: clamp(20px, 12vh - 64px, 56px) 0;
 }
 .hero {
   position: relative;
@@ -210,7 +208,7 @@ nav .circle svg {
   align-items: center;
   isolation: isolate;
   overflow: hidden;
-  min-height: clamp(348px, 31.6vw, 410px);
+  min-height: clamp(310px, min(36vw, 46vh), 410px);
   border-radius: 20px;
   background:
     radial-gradient(ellipse at 10% 90%, #d5efff, transparent 48%),
@@ -240,13 +238,13 @@ nav .circle svg {
   overflow: visible;
 }
 .heroCopy {
-  padding: 48px 0 48px 6.1%;
+  padding: 36px 0 36px 6.1%;
 }
 .hero h1 {
   font-weight: 735;
   font-size: clamp(44px, 4.8vw, 68px);
   word-spacing: 0.058em;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.04em;
   line-height: 1.15;
   color: #0c0e14;
 }
@@ -275,16 +273,26 @@ nav .circle svg {
   background: white;
 }
 .chooseLevel {
-  margin: clamp(30px, 5vh, 54px) 0 28px;
+  margin: clamp(24px, 10vh - 46px, 54px) 0 clamp(18px, 6vh - 26px, 28px);
 }
 .seed {
   gap: 7px;
-  color: #676b74;
+  color: #444951;
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 0 12px;
   font-size: 14px;
-  font-weight: 500;
-  max-width: 50%;
-  overflow-wrap: anywhere;
-  min-height: 32px;
+  font-weight: 550;
+  max-width: min(50%, 18rem);
+  min-height: 36px;
+}
+.seed:hover {
+  background: #eaecef;
+}
+.seed span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .seed svg:last-child {
   width: 15px;
@@ -293,25 +301,48 @@ nav .circle svg {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
-  margin-top: 18px;
+  margin-top: 14px;
+}
+[data-level='0'] {
+  --level-ink: #116854;
+  --level-bg: #edfbf6;
+}
+[data-level='1'] {
+  --level-ink: #2758ac;
+  --level-bg: #eef5ff;
+}
+[data-level='2'] {
+  --level-ink: #663eb0;
+  --level-bg: #f5f0ff;
 }
 .level {
   justify-content: flex-start;
   position: relative;
   text-align: left;
   gap: clamp(10px, 1.5vw, 24px);
-  padding: 27px clamp(15px, 2vw, 30px);
+  padding: clamp(18px, 5vh - 18px, 27px) clamp(15px, 2vw, 30px);
   border: 1px solid #e0e2e7;
   border-radius: 15px;
   background: white;
 }
-.level:hover {
-  border-color: #91969c;
-  transform: translateY(-2px);
+.centerTile {
+  transition: translate 0.2s ease-out;
 }
-.level.selected {
-  border-color: #16181b;
-  box-shadow: inset 0 0 0 1px #16181b;
+@media (hover: hover) {
+  .level:hover {
+    border-color: var(--level-ink);
+  }
+  :root[data-motion='full'] .level[aria-pressed='false']:hover .centerTile {
+    translate: 0 -4px;
+  }
+}
+.level[aria-pressed='true'] {
+  background: var(--level-bg);
+  border-color: var(--level-ink);
+  box-shadow: inset 0 0 0 1px var(--level-ink);
+}
+.level[aria-pressed='true'] .centerTile {
+  translate: 0 -6px;
 }
 .level .difficultyArt {
   width: clamp(54px, 5.6vw, 77px);
@@ -325,7 +356,8 @@ nav .circle svg {
 }
 .level span {
   font-size: 14px;
-  color: #676b75;
+  color: #535b67;
+  font-variant-numeric: tabular-nums;
   display: flex;
   gap: 6px;
   align-items: center;
@@ -357,14 +389,14 @@ nav .circle svg {
   width: 14px;
   stroke-width: 3;
 }
-.level.selected b {
-  background: #111;
-  border-color: #111;
+.level[aria-pressed='true'] b {
+  background: var(--level-ink);
+  border-color: var(--level-ink);
 }
 .tip {
-  background: #f6f7f9;
+  background: var(--bg);
   border-radius: 12px;
-  padding: 16px 19px 16px 24px;
+  padding: 12px 16px 12px 24px;
   gap: 10px;
   font-size: 15px;
   min-height: 68px;
@@ -377,20 +409,25 @@ nav .circle svg {
   height: 20px;
 }
 .tip span {
-  color: #656a74;
+  color: #545b66;
   margin-left: 6px;
   line-height: 1.5;
   word-break: keep-all;
+  text-wrap: pretty;
 }
 .tip div {
   margin-left: auto;
   display: flex;
+  gap: 4px;
 }
 .tip button {
-  color: #747981;
-  width: 33px;
-  height: 33px;
+  color: #444951;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
+}
+.tip button:hover {
+  background: #e6e9ee;
 }
 :root:has(dialog[open]) {
   overflow: hidden;
@@ -662,10 +699,12 @@ body:has(.game) {
 .stats {
   gap: 24px;
   font-size: 16px;
+  font-weight: 540;
 }
 .stats b {
   padding: 7px 14px;
-  background: var(--bg);
+  color: var(--level-ink);
+  background: var(--level-bg);
   border-radius: 100px;
   font-size: 14px;
 }
@@ -676,6 +715,7 @@ body:has(.game) {
 }
 .stats svg {
   width: 17px;
+  color: var(--text);
 }
 .flagReview {
   --accent: #a54118;
@@ -806,23 +846,38 @@ body:has(.game) {
 }
 .tools {
   font-size: 14px;
-  gap: 3px;
+  font-weight: 520;
+  gap: 4px;
 }
 .tools button {
-  height: 37px;
+  height: 38px;
+  min-width: 38px;
   border-radius: 10px;
   padding: 0 10px;
   gap: 6px;
 }
 .tools button svg {
-  width: 17px;
+  width: 18px;
 }
-.tools i {
-  margin: 0 7px;
+.zoom {
+  display: flex;
+  background: var(--bg);
+  border-radius: 10px;
+  margin-right: 8px;
 }
-.tools .flagging {
+.zoom button {
+  padding: 0;
+}
+.zoom button:nth-child(2) {
+  min-width: 54px;
+}
+.zoom button:hover {
+  background: #e6e9ee;
+}
+.tools .flagging,
+.tools .flagging:hover {
   background: #ffebd9;
-  color: #c74a14;
+  color: #a63a0e;
 }
 .tools .mobileMap {
   display: none;
@@ -854,8 +909,8 @@ body:has(.game) {
 }
 .slot.empty {
   border: 1px dashed #d7dbe2;
-  color: #7a7f8b;
-  background: white;
+  color: #9ca5b1;
+  background: #fafbfc;
 }
 .slot.aiming {
   outline: 2px solid #358468;
@@ -884,7 +939,10 @@ body:has(.game) {
   height: 12px;
 }
 .curses {
-  padding-top: 10px;
+  padding-top: 4px;
+}
+.curses h3 {
+  margin: 0 0 4px;
 }
 .curses summary {
   font-size: 14px;
@@ -898,12 +956,14 @@ body:has(.game) {
 }
 .miniPanel {
   grid-area: 2/2;
+  width: min(100%, 28vh);
+  justify-self: center;
 }
 .map {
   position: relative;
   display: block;
   margin: 6px auto 0;
-  width: min(100%, 28vh);
+  width: 100%;
   aspect-ratio: 1;
   cursor: zoom-in;
 }
@@ -919,6 +979,7 @@ body:has(.game) {
   position: absolute;
   box-shadow: 0 0 0 1px white;
   border: 2px solid #202125;
+  background: #ffffff1a;
 }
 .map .preview {
   border-style: dashed;
@@ -938,7 +999,6 @@ body:has(.game) {
   border-radius: 18px;
 }
 .bigMap .map {
-  width: 100%;
   cursor: crosshair;
 }
 .bigMap p {
@@ -1019,13 +1079,28 @@ body:has(.game) {
   color: #176e68;
   font-weight: 600;
 }
+@media (min-width: 701px) and (max-height: 879px) {
+  .metrics {
+    height: 68px;
+  }
+  .playArea {
+    row-gap: 8px;
+  }
+  .miniPanel {
+    /* Leave room for the header, controls and three rows of slots on short screens. */
+    width: min(100%, 25vh, 100dvh - 470px);
+  }
+  .notice {
+    min-height: 32px;
+  }
+}
 @media (max-width: 1040px) {
   .levels {
     gap: 12px;
   }
   .level {
     gap: 11px;
-    padding: 24px 14px;
+    padding: 21px 14px;
   }
   .level b {
     width: 18px;
@@ -1043,6 +1118,20 @@ body:has(.game) {
   .playArea {
     grid-template-columns: minmax(0, 1fr) 207px;
     column-gap: 16px;
+  }
+}
+@media (max-width: 880px) {
+  .level {
+    flex-direction: column;
+    text-align: center;
+    gap: 5px;
+    padding: 16px 10px;
+  }
+  .level .difficultyArt {
+    width: 54px;
+  }
+  .level strong {
+    font-size: 18px;
   }
 }
 @media (max-width: 800px) {
@@ -1066,18 +1155,6 @@ body:has(.game) {
   }
   .hero p {
     font-size: 15px;
-  }
-  .level {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 5px;
-    padding: 18px;
-  }
-  .level .difficultyArt {
-    width: 54px;
-  }
-  .level strong {
-    font-size: 18px;
   }
   .tools button span {
     display: none;
@@ -1125,14 +1202,14 @@ body:has(.game) {
     height: 20px;
   }
   .lobby {
-    padding-top: 18px;
+    padding: 18px 0;
   }
   .hero {
     border-radius: 16px;
     display: block;
     text-align: center;
     min-height: 0;
-    padding-top: clamp(188px, 51vw, 265px);
+    padding-top: clamp(155px, 51vw, 265px);
     background:
       radial-gradient(ellipse at 13% 0, #bffff0, transparent 56%),
       radial-gradient(ellipse at 91% 2%, #c4abfc, transparent 58%),
@@ -1170,14 +1247,17 @@ body:has(.game) {
   .chooseLevel {
     margin: 22px 0 18px;
   }
+  .seed {
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 13px;
+  }
   .levels {
     margin-top: 10px;
     gap: 8px;
   }
   .level {
     padding: 15px 5px 13px;
-    align-items: center;
-    text-align: center;
     gap: 3px;
     border-radius: 12px;
   }
@@ -1215,8 +1295,8 @@ body:has(.game) {
   }
   .tip {
     font-size: 13px;
-    padding: 12px;
-    gap: 7px;
+    padding: 10px 6px 10px 12px;
+    gap: 6px;
   }
   .tip b {
     display: none;
@@ -1224,8 +1304,8 @@ body:has(.game) {
   .tip span {
     margin: 0;
   }
-  .tip button {
-    width: 23px;
+  .tip div {
+    gap: 0;
   }
   .dialogBody {
     padding: 22px 18px;
@@ -1254,7 +1334,7 @@ body:has(.game) {
   }
   .metrics {
     display: block;
-    height: 94px;
+    height: auto;
     padding: 10px 0;
   }
   .stats {
@@ -1283,10 +1363,12 @@ body:has(.game) {
     justify-content: space-between;
   }
   .tools button {
-    padding: 0 7px;
+    padding: 0;
+    height: 42px;
+    min-width: clamp(34px, 11vw, 44px);
   }
-  .tools i {
-    margin: 0 3px;
+  .zoom {
+    margin-right: 0;
   }
   .tools .mobileMap {
     display: flex;
@@ -1327,6 +1409,11 @@ body:has(.game) {
     min-height: 32px;
   }
 }
+@media (max-width: 359px) {
+  nav {
+    gap: 4px;
+  }
+}
 @media (max-height: 580px) {
   .miniPanel {
     display: none;
@@ -1334,17 +1421,8 @@ body:has(.game) {
   .tools .mobileMap {
     display: flex;
   }
-  .metrics {
-    height: 50px;
-  }
-  .game .stats {
-    margin-bottom: 0;
-  }
   .inventory {
     max-height: 18dvh;
-  }
-  .game .metrics {
-    display: flex;
   }
   .meter {
     font-size: 12px;
@@ -1365,14 +1443,23 @@ body:has(.game) {
     padding: 0 8px;
     font-size: 12px;
   }
-  .stats span:last-child {
-    display: none;
-  }
   .stats {
     font-size: 12px;
   }
   .notice {
     min-height: 25px;
+  }
+}
+@media (max-height: 580px) and (min-width: 481px) {
+  .metrics {
+    display: flex;
+    height: 50px;
+  }
+  .stats {
+    margin-bottom: 0;
+  }
+  .stats span:last-child {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
