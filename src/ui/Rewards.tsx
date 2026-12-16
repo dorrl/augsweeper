@@ -285,8 +285,8 @@ export function Inventory({
           const b = g.powers[i]
           if (!b)
             return (
-              <div key={i} className="slot empty">
-                <Plus />빈 슬롯
+              <div key={i} className="slot empty" aria-hidden="true">
+                <Plus />
               </div>
             )
           const { id, path } = b

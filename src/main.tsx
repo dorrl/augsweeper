@@ -135,16 +135,18 @@ function Start({
       <section className="chooseLevel">
         <div className="row">
           <h2>난이도 선택</h2>
-          <button className="seed" title="시드 설정" onClick={() => open('seed')}>
+          <button className="seed" title={seed || '시드 설정'} onClick={() => open('seed')}>
             <Dices />
-            {seed || '랜덤 시드'} <ChevronDown />
+            <span>{seed || '랜덤 시드'}</span>
+            <ChevronDown />
           </button>
         </div>
         <div className="levels">
           {levels.map((l, i) => (
             <button
-              className={'level ' + (level === i ? 'selected' : '')}
+              className="level"
               key={i}
+              data-level={i}
               aria-pressed={level === i}
               onClick={() => change(i)}
             >
@@ -167,7 +169,7 @@ function Start({
       <div className="tip">
         <Lightbulb />
         <b>게임 팁</b>
-        <span>{tips[tip]}</span>
+        <span aria-live="polite">{tips[tip]}</span>
         <div>
           <button
             aria-label="이전 팁"

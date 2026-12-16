@@ -323,6 +323,7 @@ export function DifficultyArt({ level }: { level: number }) {
     ['#e6cbff', '#b68bfb', '#8c54ed'],
   ][level]
   const n = level + 2
+  const center = Math.floor((n - 1) / 2)
   return (
     <svg viewBox="0 0 72 64" className="difficultyArt" aria-hidden>
       <defs>
@@ -334,10 +335,12 @@ export function DifficultyArt({ level }: { level: number }) {
       {Array.from({ length: n * n }, (_, i) => {
         const x = i % n,
           y = Math.floor(i / n)
-        const h = 5 + level * 2
+        const raised = x === center && y === center
+        const h = 5 + level * 2 + (raised ? 6 : 0)
         return (
           <g
             key={i}
+            className={raised ? 'centerTile' : undefined}
             transform={`translate(${36 + ((x - y) * 32) / n} ${8 + ((x + y + 1) * 18) / n}) scale(${1 / n})`}
           >
             <path d={`M-30 0V${h * n}L0 ${h * n + 17}V16Z`} fill={mid} />
