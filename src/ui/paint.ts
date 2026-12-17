@@ -172,6 +172,22 @@ export function paint(
     for (let x = Math.max(0, Math.floor(left)); x < Math.min(g.size, left + w / z); x++)
       cell(y * g.size + x)
 }
+export function hoverColor(number: number | undefined, flags: number) {
+  if (number === undefined || flags < number) return '#3469ef'
+  return flags === number ? '#07835c' : '#d72c14'
+}
+
+export function neighborTint(
+  color: string,
+  inspecting: boolean,
+  flag: boolean,
+  open: boolean,
+  numbered: boolean,
+) {
+  if (!inspecting) return open && numbered ? '#569aff3a' : undefined
+  return flag ? '#ff920a55' : color + (open ? '15' : '33')
+}
+
 export function overlay(
   ctx: CanvasRenderingContext2D,
   g: Game,
@@ -199,19 +215,15 @@ export function overlay(
   if (hover < 0 || g.blocked) return
   const cells = active ? g.targetArea(active, hover) : g.adj[hover]
   const flags = cells.filter((j) => g.flags[j]).length
-  const color =
-    g.open[hover] && g.visible(hover) && !active
-      ? flags === g.numbers[hover]
-        ? '#07835c'
-        : flags > g.numbers[hover]
-          ? '#d72c14'
-          : '#3469ef'
-      : '#3469ef'
+  const color = hoverColor(
+    g.open[hover] && g.visible(hover) && !active ? g.numbers[hover] : undefined,
+    flags,
+  )
   for (const cell of cells) {
-    if (active) highlight(cell, '#0ecda34d')
-    else if (g.open[hover])
-      highlight(cell, g.flags[cell] ? '#ff920a55' : color + (g.open[cell] ? '15' : '33'))
-    else if (g.open[cell] && g.numbers[cell]) highlight(cell, '#569aff3a')
+    const tint = active
+      ? '#0ecda34d'
+      : neighborTint(color, !!g.open[hover], !!g.flags[cell], !!g.open[cell], !!g.numbers[cell])
+    if (tint) highlight(cell, tint)
   }
   highlight(hover, color, true)
 }

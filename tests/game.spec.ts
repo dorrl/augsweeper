@@ -34,6 +34,16 @@ test('home practice board reacts to difficulty, keyboard and reset without start
   const tiles = p.locator('.study .square')
   const open = p.locator('.study .dug')
   const bonus = button(p, '연쇄 굴착 체험')
+  await expect(tiles.first()).toHaveCSS('box-shadow', 'none')
+  await expect(tiles.first()).toHaveCSS('background-color', 'rgb(220, 225, 233)')
+  await expect(p.locator('.study .pennant').first()).toHaveCSS(
+    'background-color',
+    'rgb(255, 234, 216)',
+  )
+  const clue = p.locator('.study .dug:not(.pennant)').first()
+  await expect(clue).toHaveCSS('background-color', 'rgb(246, 247, 249)')
+  await clue.hover()
+  await expect(clue).toHaveCSS('outline-color', 'rgb(52, 105, 239)')
   for (const [i, count] of [80, 99, 120].entries()) {
     await p.locator('.level').nth(i).click()
     await expect(tiles).toHaveCount(count)
