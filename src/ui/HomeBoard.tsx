@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEve
 import { Pickaxe, RotateCcw } from 'lucide-react'
 import { clamp, neighbors } from '../game/board'
 import type { Game } from '../game/game'
-import { canvasContext, paint, palette } from './paint'
+import { canvasContext, coveredColor, hoverColor, neighborTint, paint, palette } from './paint'
 
 // Each study is independent of the game seed. Spaces are open, # is covered,
 // F is a flag, * is an unmarked mine and + demonstrates a successful chain.
@@ -53,16 +53,9 @@ const studies = [
 
 function Pennant() {
   return (
-    <svg viewBox="0 0 32 32" aria-hidden>
-      <path
-        d="M11 6v19M6 26h12"
-        fill="none"
-        stroke="#27282b"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-      />
-      <path d="M10 4q4-2 9 0t8 0v13q-4 2-8 0t-9 0Z" fill="#ef4237" />
-      <path d="M19 4q4 2 8 0v13q-4 2-8 0Z" fill="#d92e26" />
+    <svg viewBox="0 0 100 100" aria-hidden>
+      <path d="M36 24 73 42 36 54Z" fill="#e05522" />
+      <path d="M32 23h5v51h-5zM22 71h32v5.5H22z" fill="#473539" />
     </svg>
   )
 }
@@ -84,6 +77,11 @@ function Sample({
   const [fresh, setFresh] = useState<number[]>([])
   const [message, setMessage] = useState('')
   const shown = (i: number) => tiles[i] === ' ' || tiles[i] === 'F' || opened.has(i)
+  const inspecting = hover >= 0 && shown(hover) && !mine(hover)
+  const outline = hoverColor(
+    inspecting ? numbers[hover] : undefined,
+    inspecting ? adj[hover].filter((j) => mine(j) && shown(j)).length : 0,
+  )
   function explore(i: number) {
     if (shown(i)) {
       if (!mine(i)) setMessage('주변 지뢰가 ' + numbers[i] + '개인 칸이에요.')
@@ -127,10 +125,10 @@ function Sample({
   return (
     <div className="sample">
       <div
-        className={'study' + (contrast ? ' contrast' : '')}
+        className="study"
         role="group"
         aria-label="연습용 지뢰밭"
-        style={{ '--cols': cols } as CSSProperties}
+        style={{ '--cols': cols, '--covered': coveredColor(contrast) } as CSSProperties}
         onMouseLeave={() => setHover(-1)}
       >
         {[...tiles].map((_, i) => {
@@ -140,6 +138,8 @@ function Sample({
           const value = open ? numbers[i] || '' : ''
           const step = fresh.indexOf(i)
           const highlighted = hover >= 0 && adj[hover].includes(i)
+          const tint =
+            highlighted && neighborTint(outline, inspecting, flag, open && !flag, !!value)
           return (
             <button
               key={i}
@@ -163,6 +163,8 @@ function Sample({
               }
               style={{
                 color: value && !flag ? (contrast ? '#111' : palette[value]) : undefined,
+                outline: hover === i ? '2px solid ' + outline : undefined,
+                backgroundImage: tint ? 'linear-gradient(' + tint + ',' + tint + ')' : undefined,
                 animationDelay: step >= 0 ? step * 24 + 'ms' : undefined,
               }}
               onKeyDown={(e) => move(e, i)}
